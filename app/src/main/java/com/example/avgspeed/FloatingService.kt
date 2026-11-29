@@ -26,6 +26,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import kotlin.math.abs
@@ -56,9 +57,16 @@ class FloatingService : Service(), LocationListener {
     private var lastLocation: Location? = null
     private var lastBeepTime = 0L
     private var lastTapTime = 0L
+    private var isLongClosed = false
     private val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 100)
 
     private val handler = Handler(Looper.getMainLooper())
+    private val longPressRunnable = Runnable {
+        isLongClosed = true
+        Toast.makeText(this, "Виджет закрыт", Toast.LENGTH_SHORT).show()
+        stopSelf()
+    }
+
     private val timerRunnable = object : Runnable {
         override fun run() {
             if (isTracking) {
@@ -134,16 +142,16 @@ class FloatingService : Service(), LocationListener {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val sizePx = (widgetSizeDp * resources.displayMetrics.density).toInt()
+        val px = (widgetSizeDp * resources.displayMetrics.density).toInt()
         windowParams = WindowManager.LayoutParams(
-            sizePx, sizePx,
+            px, px,
             layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 40
-            y = 250
+            x = 50
+            y = 300
         }
 
         floatingView.setOnTouchListener(object : View.OnTouchListener {
@@ -161,6 +169,8 @@ class FloatingService : Service(), LocationListener {
                         initialTouchX = event.rawX
                         initialTouchY = event.rawY
                         isMoved = false
+                        isLongClosed = false
+                        handler.postDelayed(longPressRunnable, 3000L)
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -168,6 +178,7 @@ class FloatingService : Service(), LocationListener {
                         val dy = (event.rawY - initialTouchY).toInt()
                         if (abs(dx) > 10 || abs(dy) > 10) {
                             isMoved = true
+                            handler.removeCallbacks(longPressRunnable)
                             windowParams.x = initialX + dx
                             windowParams.y = initialY + dy
                             windowManager.updateViewLayout(floatingView, windowParams)
@@ -175,17 +186,16 @@ class FloatingService : Service(), LocationListener {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!isMoved) {
+                        handler.removeCallbacks(longPressRunnable)
+                        if (!isMoved && !isLongClosed) {
                             val now = System.currentTimeMillis()
-                            if (now - lastTapTime < 350) {
-                                val openMain = Intent(this@FloatingService, MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                                }
-                                startActivity(openMain)
+                            if (now - lastTapTime < 350L) {
+                                cycleLimit()
+                                lastTapTime = 0L
                             } else {
+                                lastTapTime = now
                                 toggleWidgetTracking()
                             }
-                            lastTapTime = now
                         }
                         return true
                     }
@@ -198,46 +208,52 @@ class FloatingService : Service(), LocationListener {
         updateWidgetLayout()
     }
 
-    private fun updateWidgetLayout() {
-        val density = resources.displayMetrics.density
-        val sizePx = (widgetSizeDp * density).toInt()
-        windowParams.width = sizePx
-        windowParams.height = sizePx
-
-        val scale = widgetSizeDp / 110f
-        tvSpeed.textSize = 28f * scale
-        tvSubInfo.textSize = 11f * scale
-        tvHint.textSize = 11f * scale
-
-        val alphaByte = ((widgetAlphaPct / 100f) * 255).toInt().coerceIn(40, 255)
-        val bg = GradientDrawable().apply {
-            setColor(Color.argb(alphaByte, 18, 18, 18))
-            shape = if (isCircle) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
-            if (!isCircle) cornerRadius = 22f * density
-            setStroke((3 * density).toInt(), if (isTracking) Color.parseColor("#FF1744") else Color.parseColor("#00E676"))
-        }
-        floatingView.background = bg
-        val limText = if (speedLimit == 0) "∞" else "$speedLimit"
-        tvHint.text = if (isTracking) "СТОП • $limText" else "СТАРТ • $limText"
-
-        if (floatingView.isAttachedToWindow) {
-            windowManager.updateViewLayout(floatingView, windowParams)
-        }
+    private fun cycleLimit() {
+        val limits = listOf(0, 50, 70, 90, 110)
+        val idx = limits.indexOf(speedLimit)
+        speedLimit = if (idx == -1 || idx == limits.lastIndex) limits[0] else limits[idx + 1]
+        getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit().putInt("LIMIT", speedLimit).apply()
+        val msg = if (speedLimit == 0) "Лимит: ВЫКЛ" else "Лимит: $speedLimit км/ч"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        updateWidgetLayout()
     }
 
     private fun checkLimit(avgSpeed: Int) {
         if (speedLimit > 0 && avgSpeed > speedLimit) {
             tvSpeed.setTextColor(Color.parseColor("#FF1744"))
             val now = System.currentTimeMillis()
-            if (now - lastBeepTime > 5000) {
-                toneGen.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 300)
+            if (now - lastBeepTime > 3000L) {
                 lastBeepTime = now
+                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 200)
             }
         } else {
             tvSpeed.setTextColor(Color.WHITE)
         }
     }
 
+    private fun updateWidgetLayout() {
+        if (!::floatingView.isInitialized) return
+        val px = (widgetSizeDp * resources.displayMetrics.density).toInt()
+        windowParams.width = px
+        windowParams.height = px
+        windowManager.updateViewLayout(floatingView, windowParams)
+
+        tvSpeed.textSize = widgetSizeDp * 0.28f
+        tvSubInfo.textSize = widgetSizeDp * 0.10f
+        tvHint.textSize = widgetSizeDp * 0.10f
+
+        val limStr = if (speedLimit > 0) " • $speedLimit" else ""
+        tvHint.text = (if (isTracking) "СТОП" else "СТАРТ") + limStr
+
+        val alphaInt = ((widgetAlphaPct / 100f) * 255).toInt().coerceIn(30, 255)
+        val bg = GradientDrawable().apply {
+            setColor(Color.argb(alphaInt, 18, 18, 18))
+            shape = if (isCircle) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+            if (!isCircle) cornerRadius = px * 0.22f
+            setStroke(6, if (isTracking) Color.parseColor("#FF1744") else Color.parseColor("#00E676"))
+        }
+        floatingView.background = bg
+    }
     private fun toggleWidgetTracking() {
         if (!isTracking) {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
@@ -259,6 +275,7 @@ class FloatingService : Service(), LocationListener {
             isTracking = false
             locationManager.removeUpdates(this)
             handler.removeCallbacks(timerRunnable)
+
             tvHint.setTextColor(Color.parseColor("#00E676"))
             updateWidgetLayout()
         }
@@ -266,7 +283,9 @@ class FloatingService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (!isTracking || location.accuracy > 30f) return
-        if (location.hasSpeed()) currentSpeedKmh = (location.speed * 3.6f).toInt()
+        if (location.hasSpeed()) {
+            currentSpeedKmh = (location.speed * 3.6f).toInt()
+        }
         lastLocation?.let { prev ->
             val dist = prev.distanceTo(location)
             if (dist > 2f) {
@@ -284,7 +303,7 @@ class FloatingService : Service(), LocationListener {
         }
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Средняя скорость активна")
-            .setContentText("Одиночный тап — Старт/Стоп, двойной — Настройки")
+            .setContentText("Удерживайте кружок 3 сек, чтобы закрыть")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .build()
         startForeground(1, notification)
@@ -293,10 +312,9 @@ class FloatingService : Service(), LocationListener {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
-        if (::floatingView.isInitialized && floatingView.isAttachedToWindow) {
-            windowManager.removeView(floatingView)
-        }
-        locationManager.removeUpdates(this)
+        toneGen.release()
+        if (::floatingView.isInitialized) windowManager.removeView(floatingView)
+        if (::locationManager.isInitialized) locationManager.removeUpdates(this)
         handler.removeCallbacks(timerRunnable)
     }
 }
