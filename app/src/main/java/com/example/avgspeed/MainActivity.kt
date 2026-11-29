@@ -135,7 +135,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         val divider = TextView(this).apply {
-            text = "─── Настройки виджета поверх Waze ───"
+            text = "─── Настройки виджета поверх Окон ───"
             textSize = 14f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
