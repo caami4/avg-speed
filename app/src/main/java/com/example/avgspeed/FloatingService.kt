@@ -241,6 +241,9 @@ class FloatingService : Service(), LocationListener {
             setStroke(6, if (isTracking) Color.parseColor("#FF1744") else Color.parseColor("#00E676"))
         }
         floatingView.background = bg
+        val limText = if (speedLimit == 0) "∞" else "$speedLimit"
+tvHint.text = if (isTracking) "СТОП • $limText" else "СТАРТ • $limText"
+
     }
 
     private fun toggleWidgetTracking() {
@@ -255,7 +258,6 @@ class FloatingService : Service(), LocationListener {
             tvSpeed.text = "0"
             tvSpeed.setTextColor(Color.WHITE)
             tvSubInfo.text = "0 | 0.0 км"
-            tvHint.text = "СТОП"
             tvHint.setTextColor(Color.parseColor("#FF1744"))
             updateWidgetLayout()
 
@@ -266,7 +268,6 @@ class FloatingService : Service(), LocationListener {
             locationManager.removeUpdates(this)
             handler.removeCallbacks(timerRunnable)
 
-            tvHint.text = "СТАРТ"
             tvHint.setTextColor(Color.parseColor("#00E676"))
             updateWidgetLayout()
         }
