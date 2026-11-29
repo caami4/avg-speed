@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Тёмный круглый фон -->
+    <path
+        android:fillColor="#16181D"
+        android:pathData="M54,4A50,50 0 1,1 53.99,4Z" />
+
+    <!-- Тонкий неоновый ободок -->
+    <path
+        android:strokeColor="#00E676"
+        android:strokeWidth="2.5"
+        android:pathData="M54,7A47,47 0 1,1 53.99,7Z" />
+
+    <!-- Зелёная дуга шкалы спидометра -->
+    <path
+        android:strokeColor="#00E676"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M26,72 A33,33 0 1,1 74,31" />
+
+    <!-- Красная зона превышения скорости -->
+    <path
+        android:strokeColor="#FF1744"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M74,31 A33,33 0 0,1 82,72" />
+
+    <!-- Белая стрелка спидометра -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,60 L72,38" />
+
+    <!-- Центральная ось стрелки -->
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M54,54A6,6 0 1,1 53.99,54Z" />
+</vector>
