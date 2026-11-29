@@ -182,39 +182,29 @@ class FloatingService : Service(), LocationListener {
                             windowParams.x = initialX + dx
                             windowParams.y = initialY + dy
                             windowManager.updateViewLayout(floatingView, windowParams)
-                        }
-                        return true
-                    }
-                    MotionEvent.ACTION_UP -> {
+                                           MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         handler.removeCallbacks(longPressRunnable)
-                        if (!isMoved && !isLongClosed) {
+                        if (!isMoved && !isLongClosed && event.action == MotionEvent.ACTION_UP) {
                             val now = System.currentTimeMillis()
-                            if (now - lastTapTime < 350L) {
-                                cycleLimit()
-                                lastTapTime = 0L
+                            if (now - lastTapTime < 350) {
+                                // Двойное касание — переход в основную программу
+                                val intent = Intent(this@FloatingService, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                }
+                                startActivity(intent)
                             } else {
-                                lastTapTime = now
                                 toggleWidgetTracking()
                             }
+                            lastTapTime = now
                         }
                         return true
                     }
-                }
+
                 return false
             }
         })
 
         windowManager.addView(floatingView, windowParams)
-        updateWidgetLayout()
-    }
-
-    private fun cycleLimit() {
-        val limits = listOf(0, 50, 70, 90, 110)
-        val idx = limits.indexOf(speedLimit)
-        speedLimit = if (idx == -1 || idx == limits.lastIndex) limits[0] else limits[idx + 1]
-        getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit().putInt("LIMIT", speedLimit).apply()
-        val msg = if (speedLimit == 0) "Лимит: ВЫКЛ" else "Лимит: $speedLimit км/ч"
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         updateWidgetLayout()
     }
 
