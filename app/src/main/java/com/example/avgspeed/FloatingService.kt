@@ -208,13 +208,13 @@ class FloatingService : Service(), LocationListener {
         updateWidgetLayout()
     }
 
-    private fun checkLimit(avgSpeed: Int) {
+       private fun checkLimit(avgSpeed: Int) {
         if (speedLimit > 0 && avgSpeed > speedLimit) {
             tvSpeed.setTextColor(Color.parseColor("#FF1744"))
             val now = System.currentTimeMillis()
-            if (now - lastBeepTime > 3000L) {
+            if (now - lastBeepTime > 4000) {
                 lastBeepTime = now
-                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 200)
+                toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 300)
             }
         } else {
             tvSpeed.setTextColor(Color.WHITE)
@@ -222,28 +222,26 @@ class FloatingService : Service(), LocationListener {
     }
 
     private fun updateWidgetLayout() {
-        if (!::floatingView.isInitialized) return
-        val px = (widgetSizeDp * resources.displayMetrics.density).toInt()
-        windowParams.width = px
-        windowParams.height = px
-        windowManager.updateViewLayout(floatingView, windowParams)
-
+        val sizePx = (widgetSizeDp * resources.displayMetrics.density).toInt()
+        if (::windowParams.isInitialized) {
+            windowParams.width = sizePx
+            windowParams.height = sizePx
+            windowManager.updateViewLayout(floatingView, windowParams)
+        }
+        floatingView.alpha = widgetAlphaPct / 100f
         tvSpeed.textSize = widgetSizeDp * 0.28f
         tvSubInfo.textSize = widgetSizeDp * 0.10f
         tvHint.textSize = widgetSizeDp * 0.10f
 
-        val limStr = if (speedLimit > 0) " • $speedLimit" else ""
-        tvHint.text = (if (isTracking) "СТОП" else "СТАРТ") + limStr
-
-        val alphaInt = ((widgetAlphaPct / 100f) * 255).toInt().coerceIn(30, 255)
         val bg = GradientDrawable().apply {
-            setColor(Color.argb(alphaInt, 18, 18, 18))
+            setColor(Color.parseColor("#121212"))
             shape = if (isCircle) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
-            if (!isCircle) cornerRadius = px * 0.22f
+            if (!isCircle) cornerRadius = widgetSizeDp * 0.25f
             setStroke(6, if (isTracking) Color.parseColor("#FF1744") else Color.parseColor("#00E676"))
         }
         floatingView.background = bg
     }
+
     private fun toggleWidgetTracking() {
         if (!isTracking) {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
@@ -256,6 +254,7 @@ class FloatingService : Service(), LocationListener {
             tvSpeed.text = "0"
             tvSpeed.setTextColor(Color.WHITE)
             tvSubInfo.text = "0 | 0.0 км"
+            tvHint.text = "СТОП"
             tvHint.setTextColor(Color.parseColor("#FF1744"))
             updateWidgetLayout()
 
@@ -266,6 +265,7 @@ class FloatingService : Service(), LocationListener {
             locationManager.removeUpdates(this)
             handler.removeCallbacks(timerRunnable)
 
+            tvHint.text = "СТАРТ"
             tvHint.setTextColor(Color.parseColor("#00E676"))
             updateWidgetLayout()
         }
@@ -293,7 +293,7 @@ class FloatingService : Service(), LocationListener {
         }
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Средняя скорость активна")
-            .setContentText("Удерживайте кружок 3 сек, чтобы закрыть")
+            .setContentText("2 тапа: меню | 3 сек удержание: закрыть")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .build()
         startForeground(1, notification)
@@ -302,9 +302,8 @@ class FloatingService : Service(), LocationListener {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
-        toneGen.release()
         if (::floatingView.isInitialized) windowManager.removeView(floatingView)
-        if (::locationManager.isInitialized) locationManager.removeUpdates(this)
+        locationManager.removeUpdates(this)
         handler.removeCallbacks(timerRunnable)
     }
 }
