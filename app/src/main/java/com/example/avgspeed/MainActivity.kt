@@ -639,27 +639,7 @@ class FloatingService : Service(), LocationListener {
         floatingView.background = bg
         windowManager.updateViewLayout(floatingView, windowParams)
     }
-
-    private fun toggleWidgetTracking() {
-        if (!isTracking) {
-            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-            isTracking = true
-            startTime = System.currentTimeMillis()
-            totalDistance = 0f
-            currentSpeedKmh = 0
-            lastLocation = null
-
-            tvSpeed.text = "0"
-            tvSpeed.setTextColor(Color.WHITE)
-            tvSubInfo.text = "0 | 0.0 км"
-            updateHintText()
-            updateWidgetSizeAndStyle()
-
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this)
-            handler.post(timerRunnable)
-        } else {
-            isTracking = false
-    private fun toggleWidgetTracking() {
+        private fun toggleWidgetTracking() {
         if (!isTracking) {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
             isTracking = true
