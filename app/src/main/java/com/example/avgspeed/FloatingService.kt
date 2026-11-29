@@ -135,6 +135,7 @@ class FloatingService : Service(), LocationListener {
         floatingView.addView(tvSpeed)
         floatingView.addView(tvSubInfo)
         floatingView.addView(tvHint)
+
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -142,9 +143,9 @@ class FloatingService : Service(), LocationListener {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val px = (widgetSizeDp * resources.displayMetrics.density).toInt()
+        val sizePx = (widgetSizeDp * resources.displayMetrics.density).toInt()
         windowParams = WindowManager.LayoutParams(
-            px, px,
+            sizePx, sizePx,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
@@ -153,7 +154,6 @@ class FloatingService : Service(), LocationListener {
             x = 50
             y = 300
         }
-
         floatingView.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
             private var initialY = 0
@@ -170,24 +170,26 @@ class FloatingService : Service(), LocationListener {
                         initialTouchY = event.rawY
                         isMoved = false
                         isLongClosed = false
-                        handler.postDelayed(longPressRunnable, 3000L)
+                        handler.postDelayed(longPressRunnable, 3000)
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = (event.rawX - initialTouchX).toInt()
                         val dy = (event.rawY - initialTouchY).toInt()
-                        if (abs(dx) > 10 || abs(dy) > 10) {
+                        if (abs(dx) > 12 || abs(dy) > 12) {
                             isMoved = true
                             handler.removeCallbacks(longPressRunnable)
                             windowParams.x = initialX + dx
                             windowParams.y = initialY + dy
                             windowManager.updateViewLayout(floatingView, windowParams)
-                                           MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         handler.removeCallbacks(longPressRunnable)
                         if (!isMoved && !isLongClosed && event.action == MotionEvent.ACTION_UP) {
                             val now = System.currentTimeMillis()
                             if (now - lastTapTime < 350) {
-                                // Двойное касание — переход в основную программу
                                 val intent = Intent(this@FloatingService, MainActivity::class.java).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                 }
@@ -199,16 +201,15 @@ class FloatingService : Service(), LocationListener {
                         }
                         return true
                     }
-
+                }
                 return false
             }
         })
 
         windowManager.addView(floatingView, windowParams)
-        updateWidgetLayout()
     }
 
-       private fun checkLimit(avgSpeed: Int) {
+    private fun checkLimit(avgSpeed: Int) {
         if (speedLimit > 0 && avgSpeed > speedLimit) {
             tvSpeed.setTextColor(Color.parseColor("#FF1744"))
             val now = System.currentTimeMillis()
