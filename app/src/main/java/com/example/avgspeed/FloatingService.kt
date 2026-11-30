@@ -281,8 +281,22 @@ class FloatingService : Service() {
 
         val scale = widgetSizeDp / 110f
         tvSpeed.textSize = 24f * scale
-        tvSubInfo.textSize = 11f * scale
-        tvHint.textSize = 10.5f * scale
+        tvSubInfo.textSize = 11.5f * scale
+        tvHint.textSize = 11.5f * scale
+
+        val xSize = (18 * density * scale).toInt()
+        val xMargin = (if (isCircle) 14 * density * scale else 6 * density * scale).toInt()
+        btnCloseX.textSize = 9.5f * scale
+        btnCloseX.layoutParams = FrameLayout.LayoutParams(xSize, xSize).apply {
+            gravity = Gravity.TOP or Gravity.END
+            topMargin = xMargin
+            rightMargin = xMargin
+        }
+        btnCloseX.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#E53935"))
+            setStroke((1.5f * density).toInt(), Color.WHITE)
+        }
 
         val alphaByte = ((widgetAlphaPct / 100f) * 255).toInt().coerceIn(40, 255)
         contentLayout.background = GradientDrawable().apply {
@@ -292,27 +306,15 @@ class FloatingService : Service() {
             setStroke((3 * density).toInt(), if (isTracking) Color.parseColor("#FF1744") else Color.parseColor("#00E676"))
         }
 
-        val closeSize = (24 * density * scale).toInt().coerceAtLeast((22 * density).toInt())
-        btnCloseX.textSize = 12f * scale
-        btnCloseX.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor("#D50000"))
-            setStroke((1.5f * density).toInt(), Color.WHITE)
-        }
-        val marginX = if (isCircle) (sizePx * 0.10f).toInt() else (4 * density).toInt()
-        btnCloseX.layoutParams = FrameLayout.LayoutParams(closeSize, closeSize).apply {
-            gravity = Gravity.TOP or Gravity.END
-            topMargin = marginX
-            rightMargin = marginX
-        }
-
-        val limText = if (speedLimit == 0) "∞" else if (speedBonus > 0) "$speedLimit+$speedBonus" else "$speedLimit"
+        val bonusText = if (speedBonus > 0) "+$speedBonus" else ""
+        val limText = if (speedLimit == 0) "∞" else "$speedLimit$bonusText"
         tvHint.text = if (isTracking) "СТОП • $limText" else "СТАРТ • $limText"
 
         if (rootContainer.isAttachedToWindow) {
             windowManager.updateViewLayout(rootContainer, windowParams)
         }
     }
+
 
     private fun checkLimitAndAdvice(avgSpeed: Double) {
         val effectiveLimit = speedLimit + speedBonus
