@@ -29,12 +29,11 @@ class NavAccessibilityService : AccessibilityService() {
             }
             if (!FloatingService.isRunning && !closedForCurrentSession) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
-                    val intent = Intent(this, FloatingService::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(intent)
-                    } else {
-                        startService(intent)
+                    val launchIntent = Intent(this, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                        putExtra("AUTO_START_WIDGET", true)
                     }
+                    startActivity(launchIntent)
                     closedForCurrentSession = true
                 }
             }
