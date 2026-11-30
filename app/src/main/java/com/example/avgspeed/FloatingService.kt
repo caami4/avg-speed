@@ -1,166 +1,23 @@
-package com.example.avgspeed
-
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Service
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.PixelFormat
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.location.Location
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Build
-import android.os.Handler
-import android.os.IBinder
-import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
-import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationResult
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
-import java.util.Locale
-import kotlin.math.abs
-
-class FloatingService : Service(), TextToSpeech.OnInitListener {
-
-    companion object {
-        var isRunning = false
-    }
-
-    private lateinit var windowManager: WindowManager
-    private lateinit var windowParams: WindowManager.LayoutParams
-    private lateinit var floatingView: LinearLayout
-    private lateinit var tvSpeed: TextView
-    private lateinit var tvSubInfo: TextView
-    private lateinit var tvHint: TextView
-    private lateinit var fusedClient: FusedLocationProviderClient
-
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-
-    private var isCircle = true
-    private var widgetSizeDp = 140
-    private var widgetAlphaPct = 90
-    private var speedLimit = 90
-    private var speedTolerance = 0
-
-    private var isTracking = false
-    private var hasFirstFix = false
-    private var startTime = 0L
-    private var totalDistance = 0f
-    private var currentSpeedKmh = 0
-    private var lastLocation: Location? = null
-    private var lastVoiceTime = 0L
-    private var lastTapTime = 0L
-    private var isLongClosed = false
-    private val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 100)
-
-    private val handler = Handler(Looper.getMainLooper())
-    private val longPressRunnable = Runnable {
-        isLongClosed = true
-        Toast.makeText(this, "Виджет закрыт", Toast.LENGTH_SHORT).show()
-        stopSelf()
-    }
-
-    private val timerRunnable = object : Runnable {
-        override fun run() {
-            if (isTracking) {
-                var elapsedSec = 0L
-                if (hasFirstFix) {
-                    elapsedSec = (System.currentTimeMillis() - startTime) / 1000L
-                    val elapsedHours = elapsedSec / 3600.0
-                    if (elapsedHours > 0.0001) {
-                        val avgSpeed = (totalDistance / 1000.0) / elapsedHours
-                        tvSpeed.text = String.format(Locale.US, "%.1f", avgSpeed)
-                        checkLimit(avgSpeed)
-                    }
-                }
-                val mm = elapsedSec / 60
-                val ss = elapsedSec % 60
-                val timeStr = String.format(Locale.US, "%02d:%02d", mm, ss)
-                val distKm = String.format(Locale.US, "%.2f", totalDistance / 1000f)
-                tvSubInfo.text = "$currentSpeedKmh км/ч • $distKm км • $timeStr"
-                handler.postDelayed(this, 400)
-            }
-        }
-    }
-    private val locationCallback = object : LocationCallback() {
-        override fun onLocationResult(result: LocationResult) {
-            if (!isTracking) return
-            for (location in result.locations) {
-                if (location.accuracy > 45f) continue
-                if (location.hasSpeed()) {
-                    currentSpeedKmh = (location.speed * 3.6f).toInt()
-                }
-                if (!hasFirstFix) {
-                    hasFirstFix = true
-                    startTime = System.currentTimeMillis()
-                    lastLocation = location
-                    if (currentSpeedKmh > 0) {
-                        tvSpeed.text = String.format(Locale.US, "%.1f", currentSpeedKmh.toDouble())
-                    }
-                } else {
-                    lastLocation?.let { prev ->
-                        val dist = prev.distanceTo(location)
-                        if (dist >= 1.0f) {
-                            totalDistance += dist
-                            lastLocation = location
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            val res = tts?.setLanguage(Locale("ru", "RU"))
-            ttsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
-        }
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        isCircle = prefs.getBoolean("IS_CIRCLE", true)
-        widgetSizeDp = prefs.getInt("SIZE", 140)
-        widgetAlphaPct = prefs.getInt("ALPHA", 90)
-        speedLimit = prefs.getInt("LIMIT", 90)
-        speedTolerance = prefs.getInt("TOLERANCE", 0)
-        updateWidgetLayout()
-        return START_NOT_STICKY
-    }
-
     override fun onCreate() {
         super.onCreate()
         isRunning = true
         startForegroundNotification()
-        tts = TextToSpeech(this, this)
+
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale("ru")
+            }
+        }
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
 
-        floatingView = LinearLayout(this).apply {
+        rootContainer = FrameLayout(this)
+
+        contentLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(10, 10, 10, 10)
+            setPadding(12, 12, 12, 12)
         }
 
         tvSpeed = TextView(this).apply {
@@ -186,7 +43,25 @@ class FloatingService : Service(), TextToSpeech.OnInitListener {
             includeFontPadding = false
         }
 
-        listOf(tvSpeed, tvSubInfo, tvHint).forEach { floatingView.addView(it) }
+        listOf(tvSpeed, tvSubInfo, tvHint).forEach { contentLayout.addView(it) }
+
+        btnCloseX = TextView(this).apply {
+            text = "✕"
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setOnClickListener {
+                Toast.makeText(this@FloatingService, "Виджет закрыт", Toast.LENGTH_SHORT).show()
+                stopSelf()
+            }
+        }
+
+        rootContainer.addView(contentLayout, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        rootContainer.addView(btnCloseX)
 
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -205,13 +80,13 @@ class FloatingService : Service(), TextToSpeech.OnInitListener {
             x = 40
             y = 250
         }
-        floatingView.setOnTouchListener(object : View.OnTouchListener {
+
+        rootContainer.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
             private var initialY = 0
             private var initialTouchX = 0f
             private var initialTouchY = 0f
             private var isMoved = false
-
             override fun onTouch(v: View, event: MotionEvent): Boolean {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
@@ -232,7 +107,7 @@ class FloatingService : Service(), TextToSpeech.OnInitListener {
                             handler.removeCallbacks(longPressRunnable)
                             windowParams.x = initialX + dx
                             windowParams.y = initialY + dy
-                            windowManager.updateViewLayout(floatingView, windowParams)
+                            windowManager.updateViewLayout(rootContainer, windowParams)
                         }
                         return true
                     }
@@ -257,7 +132,7 @@ class FloatingService : Service(), TextToSpeech.OnInitListener {
             }
         })
 
-        windowManager.addView(floatingView, windowParams)
+        windowManager.addView(rootContainer, windowParams)
         updateWidgetLayout()
     }
 
@@ -267,102 +142,36 @@ class FloatingService : Service(), TextToSpeech.OnInitListener {
         windowParams.width = sizePx
         windowParams.height = sizePx
 
-        val scale = widgetSizeDp / 140f
-        tvSpeed.textSize = 32f * scale
-        tvSubInfo.textSize = 14f * scale
-        tvHint.textSize = 13.5f * scale
+        val scale = widgetSizeDp / 110f
+        tvSpeed.textSize = 27f * scale
+        tvSubInfo.textSize = 12.5f * scale
+        tvHint.textSize = 12.5f * scale
+
+        val xSize = (24 * density * scale.coerceIn(0.85f, 1.4f)).toInt()
+        val xMargin = if (isCircle) (sizePx * 0.12f).toInt() else (6 * density).toInt()
+        btnCloseX.layoutParams = FrameLayout.LayoutParams(xSize, xSize, Gravity.TOP or Gravity.END).apply {
+            topMargin = xMargin
+            rightMargin = xMargin
+        }
+        btnCloseX.textSize = 12f * scale.coerceIn(0.85f, 1.3f)
+        btnCloseX.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#D50000"))
+            setStroke((1.5f * density).toInt(), Color.WHITE)
+        }
 
         val alphaByte = ((widgetAlphaPct / 100f) * 255).toInt().coerceIn(40, 255)
-        floatingView.background = GradientDrawable().apply {
+        contentLayout.background = GradientDrawable().apply {
             setColor(Color.argb(alphaByte, 18, 18, 18))
             shape = if (isCircle) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
-            if (!isCircle) cornerRadius = 24f * density
+            if (!isCircle) cornerRadius = 22f * density
             setStroke((3 * density).toInt(), if (isTracking) Color.parseColor("#FF1744") else Color.parseColor("#00E676"))
         }
-        val limText = if (speedLimit == 0) "∞" else "$speedLimit+$speedTolerance"
+        val bonusStr = if (speedLimit > 0 && speedBonus > 0) "+$speedBonus" else ""
+        val limText = if (speedLimit == 0) "∞" else "$speedLimit$bonusStr"
         tvHint.text = if (isTracking) "СТОП • $limText" else "СТАРТ • $limText"
 
-        if (floatingView.isAttachedToWindow) {
-            windowManager.updateViewLayout(floatingView, windowParams)
+        if (rootContainer.isAttachedToWindow) {
+            windowManager.updateViewLayout(rootContainer, windowParams)
         }
     }
-
-    private fun checkLimit(avgSpeed: Double) {
-        val effectiveLimit = speedLimit + speedTolerance
-        val limText = if (speedLimit == 0) "∞" else "$speedLimit+$speedTolerance"
-        if (speedLimit > 0 && avgSpeed > effectiveLimit) {
-            tvSpeed.setTextColor(Color.parseColor("#FF1744"))
-            val recSpeed = (effectiveLimit - (avgSpeed - effectiveLimit)).toInt().coerceAtLeast(20)
-            tvHint.text = "ДЕРЖИ ~$recSpeed"
-            val now = System.currentTimeMillis()
-            if (now - lastVoiceTime > 8000) {
-                val avgInt = avgSpeed.toInt()
-                if (ttsReady) {
-                    tts?.speak("Средняя $avgInt, снизьте до $recSpeed", TextToSpeech.QUEUE_FLUSH, null, "warn")
-                } else {
-                    toneGen.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 300)
-                }
-                lastVoiceTime = now
-            }
-        } else {
-            tvSpeed.setTextColor(Color.WHITE)
-            tvHint.text = if (isTracking) "СТОП • $limText" else "СТАРТ • $limText"
-        }
-    }
-
-    private fun toggleWidgetTracking() {
-        if (!isTracking) {
-            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
-            isTracking = true
-            hasFirstFix = false
-            totalDistance = 0f
-            currentSpeedKmh = 0
-            lastLocation = null
-
-            tvSpeed.text = "..."
-            tvSpeed.setTextColor(Color.WHITE)
-            tvSubInfo.text = "0 км/ч • 0.00 км • 00:00"
-            tvHint.setTextColor(Color.parseColor("#FF1744"))
-            updateWidgetLayout()
-
-            val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-                .setMinUpdateIntervalMillis(500L)
-                .build()
-            fusedClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
-            handler.post(timerRunnable)
-        } else {
-            isTracking = false
-            fusedClient.removeLocationUpdates(locationCallback)
-            handler.removeCallbacks(timerRunnable)
-            tvHint.setTextColor(Color.parseColor("#00E676"))
-            updateWidgetLayout()
-        }
-    }
-
-    private fun startForegroundNotification() {
-        val channelId = "avg_speed_overlay"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, "Виджет скорости", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
-        val notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Средняя скорость активна")
-            .setContentText("Тап — Старт/Стоп, 2 тапа — Меню, 3 сек — Закрыть")
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .build()
-        startForeground(1, notification)
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        isRunning = false
-        tts?.stop()
-        tts?.shutdown()
-        handler.removeCallbacks(longPressRunnable)
-        handler.removeCallbacks(timerRunnable)
-        if (::floatingView.isInitialized && floatingView.isAttachedToWindow) {
-            windowManager.removeView(floatingView)
-        }
-        fusedClient.removeLocationUpdates(locationCallback)
-    }
-}
