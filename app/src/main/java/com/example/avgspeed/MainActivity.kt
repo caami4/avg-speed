@@ -265,6 +265,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
+listOf(
+    ...,
+    smartCard,
+    btnHistory,
+    btnOverlay,
+    btnCloseOverlay
+)
 
         val btnOverlay = Button(this).apply {
             text = "ОТКРЫТЬ ПОВЕРХ ОКОН"
