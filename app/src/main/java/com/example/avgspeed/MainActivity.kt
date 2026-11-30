@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         tvAvgSpeed = TextView(this).apply {
             text = "0.0 км/ч"
-            textSize = 48f
+            textSize = 64f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#00E676"))
             gravity = Gravity.CENTER
@@ -337,8 +337,34 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 notifyWidgetUpdate()
             }
         }
+        val swAutoNav = Switch(this).apply {
+            text = "🚗 Автозапуск с навигатором"
+            textSize = 13f
+            isChecked = prefs.getBoolean("AUTO_LAUNCH_NAV", false)
+            setPadding(0, 12, 0, 8)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("AUTO_LAUNCH_NAV", isChecked).apply()
+                if (isChecked && !isNavServiceEnabled()) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Нужно разрешение")
+                        .setMessage("Чтобы виджет сам запускался при открытии Waze или Карт, включите «Средняя скорость» в разделе «Специальные возможности».")
+                        .setPositiveButton("Открыть настройки") { _, _ ->
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                        .setNegativeButton("Позже", null)
+                        .show()
+                }
+            }
+        }
 
-        listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset)
+        val btnSelectNavApps = Button(this).apply {
+            text = "📱 Выбрать приложения (Waze, Карты...)"
+            textSize = 12.5f
+            setOnClickListener {
+                showNavAppsPickerDialog(prefs)
+            }
+        }
+listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset, swAutoNav, btnSelectNavApps
             .forEach { box.addView(it) }
 
         AlertDialog.Builder(this)
