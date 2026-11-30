@@ -221,7 +221,6 @@
             tvHint.setTextColor(Color.parseColor("#00E676"))
             updateWidgetLayout()
         }
-    }
 
     private fun startForegroundNotification() {
         val channelId = "avg_speed_overlay"
