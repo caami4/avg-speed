@@ -301,51 +301,7 @@ class FloatingService : Service() {
         windowManager.addView(rootContainer, windowParams)
         updateWidgetLayout()
     }
-    private fun updateWidgetLayout() {
-        val density = resources.displayMetrics.density
-        val sizePx = (widgetSizeDp * density).toInt()
-        windowParams.width = sizePx
-        windowParams.height = sizePx
-
-        val scale = widgetSizeDp / 110f
-        contentLayout.setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
-        tvSpeed.textSize = 40f * scale
-        tvSubInfo.textSize = 13.5f * scale
-        tvHint.textSize = 10.5f * scale
-
-        val xSize = (16 * density * scale).toInt().coerceAtLeast((18 * density).toInt())
-        val xMargin = (if (isCircle) 8 * density * scale else 4 * density * scale).toInt()
-        btnCloseX.textSize = (8.5f * scale).coerceAtLeast(9f)
-        btnCloseX.layoutParams = FrameLayout.LayoutParams(xSize, xSize).apply {
-            gravity = Gravity.TOP or Gravity.END
-            topMargin = xMargin
-            rightMargin = xMargin
-        }
-        btnCloseX.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor("#E53935"))
-            setStroke((1.5f * density).toInt(), Color.WHITE)
-        }
-
-        val alphaByte = ((widgetAlphaPct / 100f) * 255).toInt().coerceIn(40, 255)
-        contentLayout.background = GradientDrawable().apply {
-            setColor(Color.argb(alphaByte, 18, 18, 18))
-            shape = if (isCircle) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
-            if (!isCircle) cornerRadius = 22f * density
-            setStroke((3 * density).toInt(), if (isTracking) Color.parseColor("#FF1744") else Color.parseColor("#00E676"))
-        }
-
-        val bonusText = if (speedBonus > 0) "+$speedBonus" else ""
-        val limText = if (speedLimit == 0) "∞" else "$speedLimit$bonusText"
-        tvHint.text = limText
-        tvHint.setTextColor(if (isTracking) Color.parseColor("#FF1744") else Color.parseColor("#00E676"))
-
-        if (rootContainer.isAttachedToWindow) {
-            windowManager.updateViewLayout(rootContainer, windowParams)
-        }
-    }
-
-    private fun checkLimitAndAdvice(avgSpeed: Double) {
+  private fun checkLimitAndAdvice(avgSpeed: Double) {
         val effectiveLimit = speedLimit + speedBonus
         val bonusText = if (speedBonus > 0) "+$speedBonus" else ""
         val limText = if (speedLimit == 0) "∞" else "$speedLimit$bonusText"
