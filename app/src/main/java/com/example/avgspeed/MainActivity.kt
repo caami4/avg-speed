@@ -265,15 +265,76 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-listOf(
-    ...,
-    smartCard,
-    btnHistory,
-    btnOverlay,
-    btnCloseOverlay
-)
+        val smartCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 18, 24, 18)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#1E1E1E"))
+                cornerRadius = 24f
+                setStroke(2, Color.parseColor("#333333"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 14 }
+        }
 
-        val btnOverlay = Button(this).apply {
+        val swYellow = android.widget.Switch(this).apply {
+            text = "🟡 Жёлтая зона (за 2 км/ч до лимита)"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("YELLOW_ZONE", true)
+            setPadding(0, 6, 0, 12)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("YELLOW_ZONE", isChecked).apply()
+                notifyWidgetUpdate()
+            }
+        }
+
+        val swAutoReset = android.widget.Switch(this).apply {
+            text = "⏱ Авто-сброс при стоянке (> 3 мин)"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("AUTO_RESET", true)
+            setPadding(0, 12, 0, 6)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("AUTO_RESET", isChecked).apply()
+                notifyWidgetUpdate()
+            }
+        }
+
+        smartCard.addView(swYellow)
+        smartCard.addView(swAutoReset)
+
+        val btnHistory = Button(this).apply {
+            text = "📊 ИСТОРИЯ ПОСЛЕДНИХ 10 ЗАМЕРОВ"
+            textSize = 13f
+            setTextColor(Color.parseColor("#E0E0E0"))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#262626"))
+                cornerRadius = 20f
+                setStroke(2, Color.parseColor("#444444"))
+            }
+            setPadding(20, 18, 20, 18)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 12 }
+            setOnClickListener {
+                val raw = prefs.getString("HISTORY_LIST", "") ?: ""
+                val msg = if (raw.isEmpty()) "История пока пуста.\nПроедьте участок и нажмите «Стоп» на виджете." else raw
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("История замеров")
+                    .setMessage(msg)
+                    .setPositiveButton("Закрыть", null)
+                    .setNeutralButton("Очистить") { _, _ ->
+                        prefs.edit().remove("HISTORY_LIST").apply()
+                        Toast.makeText(this@MainActivity, "История очищена", Toast.LENGTH_SHORT).show()
+                    }
+                    .show()
+            }
+        }
+ val btnOverlay = Button(this).apply {
             text = "ОТКРЫТЬ ПОВЕРХ ОКОН"
             textSize = 15f
             setBackgroundColor(Color.parseColor("#2979FF"))
@@ -304,8 +365,8 @@ listOf(
         listOf(
             tvAvgSpeed, tvStatus, btnToggle, tvLimitLabel, limitRow, tolRow, customRow,
             divider, radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
-            btnOverlay, btnCloseOverlay
-        ).forEach { layout.addView(it) }
+            smartCard, btnHistory, btnOverlay, btnCloseOverlay
+  ).forEach { layout.addView(it) }
         setContentView(layout)
 
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
