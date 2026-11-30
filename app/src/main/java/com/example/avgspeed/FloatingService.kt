@@ -88,7 +88,7 @@ class FloatingService : Service(), TextToSpeech.OnInitListener {
                     if (elapsedHours > 0.0001) {
                         val avgSpeed = (totalDistance / 1000.0) / elapsedHours
                         tvSpeed.text = String.format(Locale.US, "%.1f", avgSpeed)
-                        checkLimit(avgSpeed, elapsedHours)
+                        checkLimit(avgSpeed)
                     }
                 }
                 val mm = elapsedSec / 60
@@ -287,7 +287,7 @@ class FloatingService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun checkLimit(avgSpeed: Double, elapsedHours: Double) {
+    private fun checkLimit(avgSpeed: Double) {
         val effectiveLimit = speedLimit + speedTolerance
         val limText = if (speedLimit == 0) "∞" else "$speedLimit+$speedTolerance"
         if (speedLimit > 0 && avgSpeed > effectiveLimit) {
