@@ -133,7 +133,7 @@ class FloatingService : Service() {
         widgetSizeDp = prefs.getInt("SIZE", 110)
         widgetAlphaPct = prefs.getInt("ALPHA", 90)
         speedLimit = prefs.getInt("LIMIT", 90)
-        speedBonus = prefs.getInt("BONUS", 0)
+        speedBonus = prefs.getInt("TOLERANCE", 0)
         updateWidgetLayout()
         return START_NOT_STICKY
     }
