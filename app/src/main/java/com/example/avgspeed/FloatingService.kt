@@ -329,7 +329,7 @@ class FloatingService : Service() {
         } else {
             tvSpeed.setTextColor(Color.WHITE)
             val limText = if (speedLimit == 0) "∞" else if (speedBonus > 0) "$speedLimit+$speedBonus" else "$speedLimit"
-            tvHint.text = if (isTracking) "СТОП • $limText" else "СТАРТ • $limText"
+            tvHint.text =limText
         }
     }
 
@@ -343,7 +343,7 @@ class FloatingService : Service() {
             lastLocation = null
             tvSpeed.text = "..."
             tvSpeed.setTextColor(Color.WHITE)
-            tvSubInfo.text = "0 км/ч • 0.00 км • 00:00"
+            tvSubInfo.text = "0 км/ч • 0.00 км\n00:00"
             tvHint.setTextColor(Color.parseColor("#FF1744"))
             updateWidgetLayout()
             val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L).setMinUpdateIntervalMillis(500L).build()
