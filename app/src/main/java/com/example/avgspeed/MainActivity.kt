@@ -461,4 +461,39 @@ listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, sw
         handler.removeCallbacks(timerRunnable)
         locationManager.removeUpdates(this)
     }
+        private fun isNavServiceEnabled(): Boolean {
+        val expected = "$packageName/${NavAccessibilityService::class.java.canonicalName}"
+        val enabledServices = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    private fun showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
+        val pm = packageManager
+        val installed = pm.getInstalledApplications(0)
+            .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != packageName }
+            .sortedWith(compareBy({
+                it.packageName !in setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
+            }, {
+                pm.getApplicationLabel(it).toString().lowercase()
+            }))
+
+        val labels = installed.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
+        val packages = installed.map { it.packageName }
+        val defaultSet = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
+        val currentSet = (prefs.getStringSet("NAV_PACKAGES", defaultSet) ?: defaultSet).toMutableSet()
+        val checkedItems = packages.map { it in currentSet }.toBooleanArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Запускать виджет вместе с:")
+            .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
+                if (isChecked) currentSet.add(packages[which]) else currentSet.remove(packages[which])
+            }
+            .setPositiveButton("Сохранить") { _, _ ->
+                prefs.edit().putStringSet("NAV_PACKAGES", currentSet).apply()
+                Toast.makeText(this, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
 }
