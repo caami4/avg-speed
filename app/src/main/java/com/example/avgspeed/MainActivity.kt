@@ -364,7 +364,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 showNavAppsPickerDialog(prefs)
             }
         }
-listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset, swAutoNav, btnSelectNavApps
+listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset, swAutoNav, btnSelectNavApps )
             .forEach { box.addView(it) }
 
         AlertDialog.Builder(this)
