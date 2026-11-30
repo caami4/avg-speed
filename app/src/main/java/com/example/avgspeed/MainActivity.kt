@@ -63,6 +63,16 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+                if (intent?.getBooleanExtra("AUTO_START_WIDGET", false) == true) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+                val svc = Intent(this, FloatingService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            }
+            moveTaskToBack(true)
+            finish()
+            return
+        }
+
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         speedLimit = prefs.getInt("LIMIT", 90)
         speedTolerance = prefs.getInt("TOLERANCE", 0)
