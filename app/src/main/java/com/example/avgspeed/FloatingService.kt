@@ -283,7 +283,7 @@ class FloatingService : Service() {
         contentLayout.setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
         tvSpeed.textSize = 41f * scale
         tvSubInfo.textSize = 13.5f * scale
-        tvHint.textSize = 10.5f * scale
+        tvHint.textSize = 13f * scale
 
         val xSize = (16 * density * scale).toInt().coerceAtLeast((18 * density).toInt())
         val xMargin = (if (isCircle) 8 * density * scale else 4 * density * scale).toInt()
@@ -309,7 +309,7 @@ class FloatingService : Service() {
 
         val bonusText = if (speedBonus > 0) "+$speedBonus" else ""
         val limText = if (speedLimit == 0) "∞" else "$speedLimit$bonusText"
-        tvHint.text = if (isTracking) "СТОП • $limText" else "СТАРТ • $limText"
+        tvHint.text = limText
 
         if (rootContainer.isAttachedToWindow) {
             windowManager.updateViewLayout(rootContainer, windowParams)
