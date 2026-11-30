@@ -46,6 +46,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private var totalDistance = 0f
     private var lastLocation: Location? = null
     private var speedLimit = 90
+    private var speedTolerance = 0
     private var lastBeepTime = 0L
     private val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 100)
 
@@ -70,7 +71,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         speedLimit = prefs.getInt("LIMIT", 90)
-        val savedSize = prefs.getInt("SIZE", 110)
+        speedTolerance = prefs.getInt("TOLERANCE", 0)
+        val savedSize = prefs.getInt("SIZE", 140)
         val savedAlpha = prefs.getInt("ALPHA", 90)
         val savedCircle = prefs.getBoolean("IS_CIRCLE", true)
 
@@ -78,12 +80,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.parseColor("#121212"))
-            setPadding(35, 25, 35, 25)
+            setPadding(30, 20, 30, 20)
         }
 
         tvAvgSpeed = TextView(this).apply {
             text = "0 км/ч"
-            textSize = 50f
+            textSize = 44f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#00E676"))
             gravity = Gravity.CENTER
@@ -91,29 +93,28 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         tvStatus = TextView(this).apply {
             text = "Обычный режим"
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.GRAY)
             gravity = Gravity.CENTER
-            setPadding(0, 4, 0, 20)
+            setPadding(0, 2, 0, 14)
         }
 
         btnToggle = Button(this).apply {
             text = "СТАРТ (НА ВЕСЬ ЭКРАН)"
-            textSize = 16f
+            textSize = 15f
             setBackgroundColor(Color.parseColor("#00E676"))
             setTextColor(Color.BLACK)
-            setPadding(30, 22, 30, 22)
+            setPadding(25, 18, 25, 18)
             setOnClickListener { toggleTracking() }
         }
 
         val tvLimitLabel = TextView(this).apply {
-            text = "Лимит скорости (км/ч): ${if (speedLimit == 0) "ВЫКЛ" else speedLimit}"
-            textSize = 15f
+            text = "Лимит: ${if (speedLimit == 0) "ВЫКЛ" else "$speedLimit"} (запас +$speedTolerance)"
+            textSize = 14f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 28, 0, 8)
+            setPadding(0, 20, 0, 6)
         }
-
         val limitRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -125,21 +126,37 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 setBackgroundColor(Color.parseColor("#2A2A2A"))
                 setTextColor(Color.WHITE)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(5, 0, 5, 0)
+                    setMargins(4, 0, 4, 0)
                 }
-                setOnClickListener {
-                    applyNewLimit(lim, prefs, tvLimitLabel)
-                }
+                setOnClickListener { applyNewLimit(lim, speedTolerance, prefs, tvLimitLabel) }
             }
             limitRow.addView(btn)
+        }
+
+        val tolRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 0)
+        }
+        listOf(0, 3, 5, 8).forEach { tol ->
+            val btn = Button(this).apply {
+                text = "+$tol"
+                textSize = 13f
+                setBackgroundColor(Color.parseColor("#22332B"))
+                setTextColor(Color.parseColor("#00E676"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(4, 0, 4, 0)
+                }
+                setOnClickListener { applyNewLimit(speedLimit, tol, prefs, tvLimitLabel) }
+            }
+            tolRow.addView(btn)
         }
 
         val customRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 0)
+            setPadding(0, 8, 0, 0)
         }
-
         val etCustomLimit = EditText(this).apply {
             hint = "Свой лимит (напр. 85)"
             setHintTextColor(Color.GRAY)
@@ -147,9 +164,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setBackgroundColor(Color.parseColor("#222222"))
             inputType = InputType.TYPE_CLASS_NUMBER
             gravity = Gravity.CENTER
-            setPadding(20, 18, 20, 18)
+            setPadding(15, 14, 15, 14)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f).apply {
-                setMargins(5, 0, 10, 0)
+                setMargins(4, 0, 8, 0)
             }
         }
         val btnSetCustom = Button(this).apply {
@@ -158,74 +175,66 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setBackgroundColor(Color.parseColor("#00E676"))
             setTextColor(Color.BLACK)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(0, 0, 5, 0)
+                setMargins(0, 0, 4, 0)
             }
             setOnClickListener {
                 val entered = etCustomLimit.text.toString().toIntOrNull()
-                if (entered != null && entered in 1..300) {
-                    applyNewLimit(entered, prefs, tvLimitLabel)
-                    etCustomLimit.setText("")
+                if (entered != null && entered in 0..300) {
+                    applyNewLimit(entered, speedTolerance, prefs, tvLimitLabel)
+                    etCustomLimit.text.clear()
                     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
                     imm.hideSoftInputFromWindow(etCustomLimit.windowToken, 0)
-                    Toast.makeText(this@MainActivity, "Лимит установлен: $entered км/ч", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this@MainActivity, "Введите число от 1 до 300", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Введите число от 0 до 300", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-
         customRow.addView(etCustomLimit)
         customRow.addView(btnSetCustom)
 
         val divider = TextView(this).apply {
-            text = "─── Настройки виджета поверх Waze ───"
-            textSize = 14f
+            text = "─── Настройки виджета поверх окон ───"
+            textSize = 13f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
-            setPadding(0, 28, 0, 12)
+            setPadding(0, 18, 0, 8)
         }
 
         val radioGroup = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
             gravity = Gravity.CENTER
         }
-
         radioCircle = RadioButton(this).apply {
             id = View.generateViewId()
             text = "Круглый   "
             setTextColor(Color.WHITE)
             isChecked = savedCircle
         }
-
         val radioSquare = RadioButton(this).apply {
             id = View.generateViewId()
             text = "Квадратный"
             setTextColor(Color.WHITE)
             isChecked = !savedCircle
         }
-
         radioGroup.addView(radioCircle)
         radioGroup.addView(radioSquare)
-
         radioGroup.setOnCheckedChangeListener { _, checkedId ->
             prefs.edit().putBoolean("IS_CIRCLE", checkedId == radioCircle.id).apply()
             notifyWidgetUpdate()
         }
-
         val tvSizeLabel = TextView(this).apply {
             text = "Размер виджета: $savedSize"
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 15, 0, 5)
+            setPadding(0, 10, 0, 2)
         }
-
         val seekSize = SeekBar(this).apply {
-            max = 90
-            progress = (savedSize - 70).coerceIn(0, 90)
+            max = 140
+            progress = (savedSize - 80).coerceIn(0, 140)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val sz = p + 70
+                    val sz = p + 80
                     tvSizeLabel.text = "Размер виджета: $sz"
                     prefs.edit().putInt("SIZE", sz).apply()
                     if (fromUser) notifyWidgetUpdate()
@@ -237,12 +246,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         val tvAlphaLabel = TextView(this).apply {
             text = "Непрозрачность виджета: $savedAlpha%"
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 5)
+            setPadding(0, 10, 0, 2)
         }
-
         val seekAlpha = SeekBar(this).apply {
             max = 80
             progress = (savedAlpha - 20).coerceIn(0, 80)
@@ -260,26 +268,26 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         val btnOverlay = Button(this).apply {
             text = "ОТКРЫТЬ ПОВЕРХ ОКОН"
-            textSize = 16f
+            textSize = 15f
             setBackgroundColor(Color.parseColor("#2979FF"))
             setTextColor(Color.WHITE)
-            setPadding(30, 26, 30, 26)
+            setPadding(25, 22, 25, 22)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 20 }
+            ).apply { topMargin = 16 }
             setOnClickListener { startOverlayMode() }
         }
 
         val btnCloseOverlay = Button(this).apply {
             text = "УБРАТЬ ВИДЖЕТ С ЭКРАНА"
-            textSize = 13f
+            textSize = 12f
             setBackgroundColor(Color.parseColor("#333333"))
             setTextColor(Color.parseColor("#FF5252"))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 10 }
+            ).apply { topMargin = 8 }
             setOnClickListener {
                 stopService(Intent(this@MainActivity, FloatingService::class.java))
                 Toast.makeText(this@MainActivity, "Виджет выключен", Toast.LENGTH_SHORT).show()
@@ -287,22 +295,21 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         listOf(
-            tvAvgSpeed, tvStatus, btnToggle,
-            tvLimitLabel, limitRow, customRow,
-            divider, radioGroup, tvSizeLabel, seekSize,
-            tvAlphaLabel, seekAlpha, btnOverlay, btnCloseOverlay
+            tvAvgSpeed, tvStatus, btnToggle, tvLimitLabel, limitRow, tolRow, customRow,
+            divider, radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
+            btnOverlay, btnCloseOverlay
         ).forEach { layout.addView(it) }
-
         setContentView(layout)
 
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         requestPermissions()
     }
 
-    private fun applyNewLimit(lim: Int, prefs: android.content.SharedPreferences, label: TextView) {
+    private fun applyNewLimit(lim: Int, tol: Int, prefs: android.content.SharedPreferences, label: TextView) {
         speedLimit = lim
-        prefs.edit().putInt("LIMIT", lim).apply()
-        label.text = "Лимит скорости (км/ч): ${if (lim == 0) "ВЫКЛ" else lim}"
+        speedTolerance = tol
+        prefs.edit().putInt("LIMIT", lim).putInt("TOLERANCE", tol).apply()
+        label.text = "Лимит: ${if (lim == 0) "ВЫКЛ" else "$lim"} (запас +$tol)"
         notifyWidgetUpdate()
     }
 
@@ -314,7 +321,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private fun checkSpeedLimit(avgSpeed: Int) {
-        if (speedLimit > 0 && avgSpeed > speedLimit) {
+        val effectiveLimit = speedLimit + speedTolerance
+        if (speedLimit > 0 && avgSpeed > effectiveLimit) {
             tvAvgSpeed.setTextColor(Color.parseColor("#FF1744"))
             val now = System.currentTimeMillis()
             if (now - lastBeepTime > 5000) {
