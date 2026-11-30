@@ -175,3 +175,78 @@
             windowManager.updateViewLayout(rootContainer, windowParams)
         }
     }
+    private fun checkLimitAndAdvice(avgSpeed: Double) {
+        val effectiveLimit = speedLimit + speedBonus
+        if (speedLimit > 0 && avgSpeed > effectiveLimit) {
+            tvSpeed.setTextColor(Color.parseColor("#FF1744"))
+            val safeTarget = (effectiveLimit - (avgSpeed - effectiveLimit)).toInt().coerceAtLeast(20)
+            tvHint.text = "ДЕРЖИ ~$safeTarget"
+            val now = System.currentTimeMillis()
+            if (now - lastVoiceTime > 12000) {
+                tts?.speak("Средняя скорость ${avgSpeed.toInt()}, снизьте до $safeTarget", TextToSpeech.QUEUE_FLUSH, null, "warn")
+                lastVoiceTime = now
+            }
+        } else {
+            tvSpeed.setTextColor(Color.WHITE)
+            val bonusStr = if (speedLimit > 0 && speedBonus > 0) "+$speedBonus" else ""
+            val limText = if (speedLimit == 0) "∞" else "$speedLimit$bonusStr"
+            tvHint.text = if (isTracking) "СТОП • $limText" else "СТАРТ • $limText"
+        }
+    }
+
+    private fun toggleWidgetTracking() {
+        if (!isTracking) {
+            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+            isTracking = true
+            hasFirstFix = false
+            totalDistance = 0f
+            currentSpeedKmh = 0
+            lastLocation = null
+
+            tvSpeed.text = "..."
+            tvSpeed.setTextColor(Color.WHITE)
+            tvSubInfo.text = "0 км/ч • 0.00 км • 00:00"
+            tvHint.setTextColor(Color.parseColor("#FF1744"))
+            updateWidgetLayout()
+
+            val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+                .setMinUpdateIntervalMillis(500L)
+                .build()
+            fusedClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
+            handler.post(timerRunnable)
+        } else {
+            isTracking = false
+            fusedClient.removeLocationUpdates(locationCallback)
+            handler.removeCallbacks(timerRunnable)
+            tvHint.setTextColor(Color.parseColor("#00E676"))
+            updateWidgetLayout()
+        }
+    }
+
+    private fun startForegroundNotification() {
+        val channelId = "avg_speed_overlay"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(channelId, "Виджет скорости", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setContentTitle("Средняя скорость активна")
+            .setContentText("Крестик или 3 сек — Закрыть, 2 тапа — Меню")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .build()
+        startForeground(1, notification)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        isRunning = false
+        handler.removeCallbacks(longPressRunnable)
+        handler.removeCallbacks(timerRunnable)
+        tts?.stop()
+        tts?.shutdown()
+        if (::rootContainer.isInitialized && rootContainer.isAttachedToWindow) {
+            windowManager.removeView(rootContainer)
+        }
+        fusedClient.removeLocationUpdates(locationCallback)
+    }
+}
