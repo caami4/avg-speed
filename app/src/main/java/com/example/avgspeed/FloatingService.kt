@@ -280,13 +280,14 @@ class FloatingService : Service() {
         windowParams.height = sizePx
 
         val scale = widgetSizeDp / 110f
-        tvSpeed.textSize = 24f * scale
-        tvSubInfo.textSize = 11.5f * scale
-        tvHint.textSize = 11.5f * scale
+        contentLayout.setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+        tvSpeed.textSize = 20f * scale
+        tvSubInfo.textSize = 9.5f * scale
+        tvHint.textSize = 9.5f * scale
 
-        val xSize = (18 * density * scale).toInt()
-        val xMargin = (if (isCircle) 14 * density * scale else 6 * density * scale).toInt()
-        btnCloseX.textSize = 9.5f * scale
+        val xSize = (16 * density * scale).toInt().coerceAtLeast((18 * density).toInt())
+        val xMargin = (if (isCircle) 8 * density * scale else 4 * density * scale).toInt()
+        btnCloseX.textSize = (8.5f * scale).coerceAtLeast(9f)
         btnCloseX.layoutParams = FrameLayout.LayoutParams(xSize, xSize).apply {
             gravity = Gravity.TOP or Gravity.END
             topMargin = xMargin
@@ -314,9 +315,7 @@ class FloatingService : Service() {
             windowManager.updateViewLayout(rootContainer, windowParams)
         }
     }
-
-
-    private fun checkLimitAndAdvice(avgSpeed: Double) {
+ private fun checkLimitAndAdvice(avgSpeed: Double) {
         val effectiveLimit = speedLimit + speedBonus
         if (speedLimit > 0 && avgSpeed > effectiveLimit) {
             tvSpeed.setTextColor(Color.parseColor("#FF1744"))
