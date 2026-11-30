@@ -82,7 +82,7 @@ class FloatingService : Service() {
                 val totalSec = (elapsedMs / 1000).toInt()
                 val timeStr = String.format(Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
                 val distKm = String.format(Locale.US, "%.2f", totalDistance / 1000f)
-                tvSubInfo.text = "$currentSpeedKmh км/ч • $distKm км • $timeStr"
+                tvSubInfo.text = "$currentSpeedKmh км/ч • $distKm км\n$timeStr"
 
                 if (hasFirstFix) {
                     val elapsedHours = elapsedMs / 3600000.0
@@ -167,7 +167,7 @@ class FloatingService : Service() {
         }
 
         tvSubInfo = TextView(this).apply {
-            text = "0 км/ч • 0.00 км • 00:00"
+            text = "0 км/ч • 0.00 км\n00:00"
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
             includeFontPadding = false
@@ -281,9 +281,9 @@ class FloatingService : Service() {
 
         val scale = widgetSizeDp / 110f
         contentLayout.setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
-        tvSpeed.textSize = 20f * scale
-        tvSubInfo.textSize = 9.5f * scale
-        tvHint.textSize = 9.5f * scale
+        tvSpeed.textSize = 41f * scale
+        tvSubInfo.textSize = 13.5f * scale
+        tvHint.textSize = 14f * scale
 
         val xSize = (16 * density * scale).toInt().coerceAtLeast((18 * density).toInt())
         val xMargin = (if (isCircle) 8 * density * scale else 4 * density * scale).toInt()
