@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
@@ -14,6 +16,12 @@ class NavAccessibilityService : AccessibilityService() {
 
     private var lastPackage = ""
     private var closedForCurrentSession = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val closeRunnable = Runnable {
+        if (FloatingService.isRunning) {
+            stopService(Intent(this, FloatingService::class.java))
+        }
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -27,6 +35,7 @@ class NavAccessibilityService : AccessibilityService() {
         val selectedApps = prefs.getStringSet("NAV_PACKAGES", defaultApps) ?: defaultApps
 
         if (pkg in selectedApps) {
+            handler.removeCallbacks(closeRunnable)
             if (pkg != lastPackage) closedForCurrentSession = false
             if (!FloatingService.isRunning && !closedForCurrentSession) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
@@ -45,9 +54,15 @@ class NavAccessibilityService : AccessibilityService() {
             }
         } else {
             closedForCurrentSession = false
+            if (lastPackage in selectedApps) {
+                handler.removeCallbacks(closeRunnable)
+                handler.postDelayed(closeRunnable, 3500L)
+            }
         }
         lastPackage = pkg
     }
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        handler.removeCallbacks(closeRunnable)
+    }
 }
