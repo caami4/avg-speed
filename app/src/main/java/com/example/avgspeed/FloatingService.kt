@@ -123,20 +123,23 @@ class FloatingService : Service() {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    private fun getTopPackageName(): String {
+       private fun getTopPackageName(): String {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val end = System.currentTimeMillis()
-        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, end - 300_000L, end)
-        if (!stats.isNullOrEmpty()) {
-            val recent = stats.maxByOrNull { it.lastTimeUsed }
-            if (recent != null && recent.lastTimeUsed > 0L) {
-                lastForegroundPkg = recent.packageName
+        val events = usm.queryEvents(end - 60_000L, end)
+        val ev = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(ev)
+            if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                if (!ev.packageName.isNullOrEmpty()) {
+                    lastForegroundPkg = ev.packageName
+                }
             }
         }
         return lastForegroundPkg
     }
-
-    private fun checkNavClosed(now: Long) {
+ private fun checkNavClosed(now: Long) {
         if (now - lastAppCheckTime < 1500L) return
         lastAppCheckTime = now
         if (!hasUsageStatsPermission()) return
@@ -489,6 +492,12 @@ class FloatingService : Service() {
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .build()
         startForeground(1, notification)
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra("FROM_NAV_COMBO", false) == true) {
+            wasInNavApp = true
+        }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onDestroy() {
