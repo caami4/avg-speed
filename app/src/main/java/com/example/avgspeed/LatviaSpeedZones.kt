@@ -57,10 +57,12 @@ object LatviaSpeedZones {
         SpeedZone("P80_1", "P80: Tīnūži – Ziediņi", 56.8185, 24.5950, 56.8240, 24.6150, 90)
     )
 
-    fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
+       fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
         val res = FloatArray(1)
         Location.distanceBetween(lat1, lon1, lat2, lon2, res)
-        return res
+        return res[0]
+    }
+
     }
 
     fun checkGateEntry(lat: Double, lon: Double, radiusMeters: Float = 75f): ActiveZonePass? {
