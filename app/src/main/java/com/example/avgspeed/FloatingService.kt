@@ -264,6 +264,12 @@ class FloatingService : Service() {
      if (intent?.getBooleanExtra("FROM_NAV_COMBO", false) == true) {
             wasInNavApp = true
         }
+        if (useLatviaZones && androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            val req = com.google.android.gms.location.LocationRequest.Builder(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 1500L)
+                .setMinUpdateIntervalMillis(1000L)
+                .build()
+            fusedClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
+        }
 
         return START_NOT_STICKY
     }
@@ -483,7 +489,14 @@ class FloatingService : Service() {
         }
         isTracking = false
         handler.removeCallbacks(timerRunnable)
-        fusedClient.removeLocationUpdates(locationCallback)
+                activePass = null
+        savedLimitBeforeZone?.let { speedLimit = it }
+        savedLimitBeforeZone = null
+        minDistToTarget = Float.MAX_VALUE
+        if (!useLatviaZones) {
+            fusedClient.removeLocationUpdates(locationCallback)
+        }
+
         tvSpeed.setTextColor(Color.WHITE)
         tvHint.setTextColor(Color.parseColor("#00E676"))
         updateWidgetLayout()
