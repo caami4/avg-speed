@@ -160,9 +160,9 @@ class FloatingService : Service() {
         }
     }
  }
-    private val locationCallback = object : LocationCallback() {
+        private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            if (!isTracking) return
+            if (!isTracking && !useLatviaZones) return
             for (location in result.locations) {
                 if (location.accuracy > 45f) continue
                 if (location.hasSpeed()) {
@@ -171,30 +171,82 @@ class FloatingService : Service() {
                 if (currentSpeedKmh > 2) {
                     lastMoveTime = System.currentTimeMillis()
                 }
-                if (!hasFirstFix) {
-                    hasFirstFix = true
-                    startTime = System.currentTimeMillis()
-                    lastMoveTime = startTime
-                    lastLocation = location
-                    if (currentSpeedKmh > 0) {
-                        tvSpeed.text = String.format(Locale.US, "%.1f", currentSpeedKmh.toDouble())
-                    }
-                } else {
-                    lastLocation?.let { prev ->
-                        val dist = prev.distanceTo(location)
-                        if (dist >= 1.0f) {
-                            totalDistance += dist
-                            lastLocation = location
-                            lastMoveTime = System.currentTimeMillis()
+                if (isTracking) {
+                    if (!hasFirstFix) {
+                        hasFirstFix = true
+                        startTime = System.currentTimeMillis()
+                        lastMoveTime = startTime
+                        lastLocation = location
+                        if (currentSpeedKmh > 0) {
+                            tvSpeed.text = String.format(Locale.US, "%.1f", currentSpeedKmh.toDouble())
+                        }
+                    } else {
+                        lastLocation?.let { prev ->
+                            val dist = prev.distanceTo(location)
+                            if (dist >= 1.0f) {
+                                totalDistance += dist
+                                lastLocation = location
+                                lastMoveTime = System.currentTimeMillis()
+                            }
                         }
                     }
                 }
+                handleLatviaZones(location)
+            }
+        }
+    }
+
+    private fun handleLatviaZones(loc: android.location.Location) {
+        if (!useLatviaZones) return
+        val pass = activePass
+        if (pass == null) {
+            val entered = LatviaSpeedZones.checkGateEntry(loc.latitude, loc.longitude, 75f)
+            if (entered != null) {
+                activePass = entered
+                minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
+                savedLimitBeforeZone = speedLimit
+                speedLimit = entered.zone.limit
+                totalDistance = 0f
+                startTime = System.currentTimeMillis()
+                lastMoveTime = startTime
+                lastLocation = loc
+                hasFirstFix = true
+                if (!isTracking) {
+                    isTracking = true
+                    handler.post(timerRunnable)
+                }
+                Toast.makeText(this, "🇱🇻 Старт: ${entered.directionLabel} (${entered.zone.limit} км/ч)", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            val distToEnd = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, pass.targetLat, pass.targetLon)
+            if (distToEnd < minDistToTarget) minDistToTarget = distToEnd
+
+            if (distToEnd <= 80f) {
+                val hours = (System.currentTimeMillis() - startTime) / 3600000.0
+                val avg = if (hours > 0.0001) (totalDistance / 1000.0) / hours else 0.0
+                Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show()
+                savedLimitBeforeZone?.let { speedLimit = it }
+                activePass = null
+                savedLimitBeforeZone = null
+                minDistToTarget = Float.MAX_VALUE
+                isTracking = false
+                handler.removeCallbacks(timerRunnable)
+                updateWidgetLayout()
+            } else if (distToEnd - minDistToTarget > 250f) {
+                savedLimitBeforeZone?.let { speedLimit = it }
+                activePass = null
+                savedLimitBeforeZone = null
+                minDistToTarget = Float.MAX_VALUE
             }
         }
     }
 
     private var useYellowZone = true
     private var useAutoReset = true
+    private var useLatviaZones = true
+    private var activePass: ActiveZonePass? = null
+    private var savedLimitBeforeZone: Int? = null
+    private var minDistToTarget = Float.MAX_VALUE
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -207,6 +259,7 @@ class FloatingService : Service() {
         speedBonus = prefs.getInt("TOLERANCE", 0)
         useYellowZone = prefs.getBoolean("YELLOW_ZONE", true)
         useAutoReset = prefs.getBoolean("AUTO_RESET", true)
+                useLatviaZones = prefs.getBoolean("AUTO_ZONES_LV", true)
         updateWidgetLayout()
      if (intent?.getBooleanExtra("FROM_NAV_COMBO", false) == true) {
             wasInNavApp = true
