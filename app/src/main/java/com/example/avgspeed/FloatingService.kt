@@ -208,6 +208,10 @@ class FloatingService : Service() {
         useYellowZone = prefs.getBoolean("YELLOW_ZONE", true)
         useAutoReset = prefs.getBoolean("AUTO_RESET", true)
         updateWidgetLayout()
+     if (intent?.getBooleanExtra("FROM_NAV_COMBO", false) == true) {
+            wasInNavApp = true
+        }
+
         return START_NOT_STICKY
     }
 
@@ -493,14 +497,7 @@ class FloatingService : Service() {
             .build()
         startForeground(1, notification)
     }
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.getBooleanExtra("FROM_NAV_COMBO", false) == true) {
-            wasInNavApp = true
-        }
-        return super.onStartCommand(intent, flags, startId)
-    }
-
-    override fun onDestroy() {
+     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
         handler.removeCallbacks(longPressRunnable)
