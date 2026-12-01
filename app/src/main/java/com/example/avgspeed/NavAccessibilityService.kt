@@ -29,15 +29,14 @@ class NavAccessibilityService : AccessibilityService() {
         if (pkg == packageName || pkg == "com.android.systemui") return
 
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("AUTO_LAUNCH_NAV", false)) return
-
         val defaultApps = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
         val selectedApps = prefs.getStringSet("NAV_PACKAGES", defaultApps) ?: defaultApps
 
         if (pkg in selectedApps) {
             handler.removeCallbacks(closeRunnable)
             if (pkg != lastPackage) closedForCurrentSession = false
-            if (!FloatingService.isRunning && !closedForCurrentSession) {
+
+            if (prefs.getBoolean("AUTO_LAUNCH_NAV", false) && !FloatingService.isRunning && !closedForCurrentSession) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
                     try {
                         val launchIntent = Intent(this, MainActivity::class.java).apply {
@@ -54,7 +53,7 @@ class NavAccessibilityService : AccessibilityService() {
             }
         } else {
             closedForCurrentSession = false
-            if (lastPackage in selectedApps) {
+            if (lastPackage in selectedApps && FloatingService.isRunning) {
                 handler.removeCallbacks(closeRunnable)
                 handler.postDelayed(closeRunnable, 3500L)
             }
