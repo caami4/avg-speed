@@ -229,6 +229,29 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
         bottomRow.addView(btnSettings)
         bottomRow.addView(btnHistory)
+        val btnWazeCombo = Button(this).apply {
+            text = "🚗 ЗАПУСТИТЬ WAZE + ВИДЖЕТ"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundColor(Color.parseColor("#00B0FF"))
+            setTextColor(Color.BLACK)
+            setPadding(20, 18, 20, 18)
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                } else {
+                    val svc = Intent(this@MainActivity, FloatingService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+                    val wazeIntent = packageManager.getLaunchIntentForPackage("com.waze")
+                        ?: packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+                    if (wazeIntent != null) {
+                        startActivity(wazeIntent)
+                    } else {
+                        Toast.makeText(this@MainActivity, "Waze не найден, виджет запущен", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
 
         listOf(
             tvAvgSpeed, tvStatus, btnToggle,
