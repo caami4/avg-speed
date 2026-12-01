@@ -63,8 +63,6 @@ object LatviaSpeedZones {
         return res[0]
     }
 
-    }
-
     fun checkGateEntry(lat: Double, lon: Double, radiusMeters: Float = 75f): ActiveZonePass? {
         for (z in zones) {
             if (distanceMeters(lat, lon, z.latA, z.lonA) <= radiusMeters) {
