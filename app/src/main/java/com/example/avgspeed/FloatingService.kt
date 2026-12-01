@@ -157,8 +157,6 @@ class FloatingService : Service() {
             else if (now - navExitTimestamp >= 3000L) stopSelf()
         }
     }
-
-        }
     }
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -505,4 +503,4 @@ class FloatingService : Service() {
             windowManager.removeView(rootContainer)
         }
     }
- 
+  }
