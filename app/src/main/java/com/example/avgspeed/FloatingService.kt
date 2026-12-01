@@ -117,7 +117,7 @@ class FloatingService : Service() {
 
             }
              }
-                private fun hasUsageStatsPermission(): Boolean {
+                  private fun hasUsageStatsPermission(): Boolean {
         val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
         return mode == AppOpsManager.MODE_ALLOWED
@@ -126,19 +126,18 @@ class FloatingService : Service() {
     private fun getTopPackageName(): String {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val end = System.currentTimeMillis()
-        val events = usm.queryEvents(end - 15_000L, end)
-        val ev = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(ev)
-            if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                lastForegroundPkg = ev.packageName ?: lastForegroundPkg
+        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, end - 300_000L, end)
+        if (!stats.isNullOrEmpty()) {
+            val recent = stats.maxByOrNull { it.lastTimeUsed }
+            if (recent != null && recent.lastTimeUsed > 0L) {
+                lastForegroundPkg = recent.packageName
             }
         }
         return lastForegroundPkg
     }
 
     private fun checkNavClosed(now: Long) {
-        if (now - lastAppCheckTime < 2000L) return
+        if (now - lastAppCheckTime < 1500L) return
         lastAppCheckTime = now
         if (!hasUsageStatsPermission()) return
 
@@ -154,10 +153,10 @@ class FloatingService : Service() {
             navExitTimestamp = 0L
         } else if (wasInNavApp) {
             if (navExitTimestamp == 0L) navExitTimestamp = now
-            else if (now - navExitTimestamp >= 3000L) stopSelf()
+            else if (now - navExitTimestamp >= 2500L) stopSelf()
         }
     }
-    }
+ }
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             if (!isTracking) return
