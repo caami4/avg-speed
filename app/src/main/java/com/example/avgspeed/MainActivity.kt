@@ -391,6 +391,16 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             }
         }
+        val swLatviaZones = Switch(this).apply {
+            text = "🇱🇻 Участки Латвии (автостарт/финиш)"
+            textSize = 13f
+            isChecked = prefs.getBoolean("AUTO_ZONES_LV", true)
+            setPadding(0, 12, 0, 8)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("AUTO_ZONES_LV", isChecked).apply()
+                notifyWidgetUpdate()
+            }
+        }
 
         val btnSelectNavApps = Button(this).apply {
             text = "📱 Выбрать приложения (Waze, Карты...)"
@@ -399,7 +409,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 showNavAppsPickerDialog(prefs)
             }
         }
-listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset, swAutoNav, btnSelectNavApps )
+listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset, swAutoNav, swLatviaZones, btnSelectNavApps )
             .forEach { box.addView(it) }
 
         AlertDialog.Builder(this)
