@@ -1,10 +1,12 @@
 package com.example.avgspeed
 
 import android.accessibilityservice.AccessibilityService
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 
@@ -25,9 +27,7 @@ class NavAccessibilityService : AccessibilityService() {
         val selectedApps = prefs.getStringSet("NAV_PACKAGES", defaultApps) ?: defaultApps
 
         if (pkg in selectedApps) {
-            if (pkg != lastPackage) {
-                closedForCurrentSession = false
-            }
+            if (pkg != lastPackage) closedForCurrentSession = false
             if (!FloatingService.isRunning && !closedForCurrentSession) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
                     try {
@@ -35,12 +35,10 @@ class NavAccessibilityService : AccessibilityService() {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                             putExtra("AUTO_START_WIDGET", true)
                         }
-                        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                        } else {
-                            PendingIntent.FLAG_UPDATE_CURRENT
-                        }
-                        PendingIntent.getActivity(this, 101, launchIntent, flags).send()
+                        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        val pi = PendingIntent.getActivity(this, 101, launchIntent, flags)
+                        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                        am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 50, pi)
                         closedForCurrentSession = true
                     } catch (_: Exception) {}
                 }
