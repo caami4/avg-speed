@@ -242,7 +242,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 } else {
                     val svc = Intent(this@MainActivity, FloatingService::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+                                    svc.putExtra("FROM_NAV_COMBO", true)
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
                     val wazeIntent = packageManager.getLaunchIntentForPackage("com.waze")
                         ?: packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
                     if (wazeIntent != null) {
