@@ -236,6 +236,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setBackgroundColor(Color.parseColor("#00B0FF"))
             setTextColor(Color.BLACK)
             setPadding(20, 18, 20, 18)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
             setOnClickListener {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -256,7 +257,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         listOf(
             tvAvgSpeed, tvStatus, btnToggle,
             tvLimitLabel, limitRow, tolRow,
-            btnOverlay, btnCloseOverlay, bottomRow
+            btnWazeCombo, btnOverlay, btnCloseOverlay, bottomRow
         ).forEach { layout.addView(it) }
 
         setContentView(rootScroll)
