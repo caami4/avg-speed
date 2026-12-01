@@ -1,6 +1,7 @@
 package com.example.avgspeed
 
 import android.accessibilityservice.AccessibilityService
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -29,12 +30,19 @@ class NavAccessibilityService : AccessibilityService() {
             }
             if (!FloatingService.isRunning && !closedForCurrentSession) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
-                    val launchIntent = Intent(this, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                        putExtra("AUTO_START_WIDGET", true)
-                    }
-                    startActivity(launchIntent)
-                    closedForCurrentSession = true
+                    try {
+                        val launchIntent = Intent(this, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                            putExtra("AUTO_START_WIDGET", true)
+                        }
+                        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        } else {
+                            PendingIntent.FLAG_UPDATE_CURRENT
+                        }
+                        PendingIntent.getActivity(this, 101, launchIntent, flags).send()
+                        closedForCurrentSession = true
+                    } catch (_: Exception) {}
                 }
             }
         } else {
