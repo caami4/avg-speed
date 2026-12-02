@@ -201,7 +201,7 @@ class FloatingService : Service() {
         if (!useLatviaZones) return
         val pass = activePass
         if (pass == null) {
-                       val entered = LatviaSpeedZones.checkGateEntry(this, loc.latitude, loc.longitude, 130f)
+                       val entered = LatviaSpeedZones.checkGateEntry(this, loc.latitude, loc.longitude, 221f)
  if (entered != null) {
                 activePass = entered
                 minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
@@ -428,38 +428,44 @@ class FloatingService : Service() {
             val safeTarget = (speedLimit - (avgSpeed - speedLimit)).toInt().coerceAtLeast(10)
             tvHint.text = "ДЕРЖИ ~$safeTarget"
             val now = System.currentTimeMillis()
-                               if (now - lastVoiceTime > 8000) {
-                        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-                        if (prefs.getBoolean("SOUND_ALL", true)) {
-                            if (prefs.getBoolean("SOUND_BEEP", true)) playAlertBeep()
-                            if (prefs.getBoolean("SOUND_VOICE", true)) {
-                                    val vol = (prefs.getInt("SOUND_VOLUME", 80) / 100f).coerceIn(0f, 1f)
-                                val params = android.os.Bundle().apply {
-                                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol)
-                                }
-                                tts?.speak("Средняя скорость ${avgSpeed.toInt()}, снизьте скорость", TextToSpeech.QUEUE_FLUSH, params, "speed_warn")
-                            }
+                                          if (now - lastVoiceTime > 8000) {
+                val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+                val master = prefs.getInt("SOUND_VOLUME", 80).coerceIn(0, 100) / 100f
+                if (prefs.getBoolean("SOUND_ALL", true)) {
+                    if (prefs.getBoolean("SOUND_BEEP", true)) playAlertBeep()
+                    if (prefs.getBoolean("SOUND_VOICE", true)) {
+                        val voicePct = prefs.getInt("VOICE_VOLUME", 100).coerceIn(0, 100) / 100f
+                        val vol = (master * voicePct).coerceIn(0f, 1f)
+                        val params = android.os.Bundle().apply {
+                            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol)
                         }
-                        lastVoiceTime = now
+                        tts?.speak("Средняя скорость ${avgSpeed.toInt()}, снизьте скорость", TextToSpeech.QUEUE_FLUSH, params, "speed_warn")
                     }
-  } else if (useYellowZone && speedLimit > 0 && avgSpeed >= (effectiveLimit - 2.0)) {
+                }
+                lastVoiceTime = now
+            }
+        } else if (useYellowZone && speedLimit > 0 && avgSpeed >= (effectiveLimit - 2.0)) {
             tvSpeed.setTextColor(Color.parseColor("#FFD600"))
             tvHint.text = limText
         } else {
             tvSpeed.setTextColor(Color.WHITE)
             tvHint.text = limText
-            }
         }
-     private fun playAlertBeep() {
+    }
+
+    private fun playAlertBeep() {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("SOUND_ALL", true) || !prefs.getBoolean("SOUND_BEEP", true)) return
         try {
-            val vol = prefs.getInt("SOUND_VOLUME", 80).coerceIn(0, 100)
-            val tone = prefs.getInt("SOUND_TONE", android.media.ToneGenerator.TONE_PROP_BEEP)
+            val master = prefs.getInt("SOUND_VOLUME", 80).coerceIn(0, 100) / 100f
+            val beepPct = prefs.getInt("BEEP_VOLUME", 100).coerceIn(0, 100)
+            val vol = (master * beepPct).toInt().coerceIn(0, 100)
+            val tone = prefs.getInt("SOUND_TONE", android.media.ToneGenerator.TONE_PROP_BEEP2)
             val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, vol)
-            tg.startTone(tone, 240)
+            tg.startTone(tone, 280)
         } catch (_: Exception) {}
     }
+
     private fun toggleWidgetTracking() {
         if (!isTracking) {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
