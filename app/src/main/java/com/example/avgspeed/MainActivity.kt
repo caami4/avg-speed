@@ -1,510 +1,481 @@
 package com.example.avgspeed
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
-import android.content.DialogInterface
 import android.content.Intent
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.content.pm.ShortcutInfo
-import android.content.pm.ShortcutManager
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.Icon
+import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.view.Gravity
-import android.view.View
-import android.widget.*
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import java.util.Locale
 
 class MainActivity : AppCompatActivity(), LocationListener {
 
     private lateinit var locationManager: LocationManager
-    private lateinit var tvBigAvgSpeed: TextView
+    private lateinit var tvAvgSpeed: TextView
     private lateinit var tvStatus: TextView
-    private lateinit var tvSubDetails: TextView
-    private lateinit var tvAdvice: TextView
+    private lateinit var tvLimitLabel: TextView
     private lateinit var btnToggle: Button
-    private lateinit var layoutMainMenu: LinearLayout
-    private lateinit var layoutFullScreen: LinearLayout
 
     private var isTracking = false
-    private var totalDistance = 0f
     private var startTime = 0L
+    private var totalDistance = 0f
     private var lastLocation: Location? = null
     private var speedLimit = 90
-    private var tts: TextToSpeech? = null
-    private var lastSpokenTime = 0L
+    private var speedTolerance = 0
 
     private val handler = Handler(Looper.getMainLooper())
     private val timerRunnable = object : Runnable {
         override fun run() {
             if (isTracking) {
-                updateFullScreenStats()
-                handler.postDelayed(this, 1000)
+                val elapsedHours = (System.currentTimeMillis() - startTime) / 3600000.0
+                if (elapsedHours > 0.0001) {
+                    val avgSpeed = (totalDistance / 1000.0) / elapsedHours
+                    tvAvgSpeed.text = String.format("%.1f км/ч", avgSpeed)
+                }
+                handler.postDelayed(this, 500)
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        speedLimit = prefs.getInt("SPEED_LIMIT", 90)
-
-        if (intent?.getBooleanExtra("SHORTCUT_WAZE_PLUS", false) == true) {
-            if (Settings.canDrawOverlays(this)) {
-                val svc = Intent(this, FloatingService::class.java).apply {
-                    putExtra("FROM_NAV_COMBO", true)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(svc)
-                } else {
-                    startService(svc)
-                }
+                if (intent?.getBooleanExtra("AUTO_START_WIDGET", false) == true) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+                val svc = Intent(this, FloatingService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
             }
-            val wazeIntent = packageManager.getLaunchIntentForPackage("com.waze")
-                ?: packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
-            if (wazeIntent != null) {
-                wazeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(wazeIntent)
-            }
+            moveTaskToBack(true)
             finish()
             return
         }
 
-        locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("ru")
-            }
-        }
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        speedLimit = prefs.getInt("LIMIT", 90)
+        speedTolerance = prefs.getInt("TOLERANCE", 0)
 
-        val root = FrameLayout(this).apply {
+        val rootScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#121212"))
+            isFillViewport = true
         }
 
-        val menuScroll = ScrollView(this)
-        layoutMainMenu = LinearLayout(this).apply {
+        val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(36, 40, 36, 40)
+            setPadding(32, 36, 32, 36)
         }
-        val tvTitle = TextView(this).apply {
-            text = "СРЕДНЯЯ СКОРОСТЬ LV"
-            textSize = 22f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 24)
-        }
-        layoutMainMenu.addView(tvTitle)
+        rootScroll.addView(layout)
 
-        fun addMenuBtn(title: String, bgHex: String, onClick: () -> Unit): Button {
-            val b = Button(this).apply {
-                text = title
-                textSize = 15f
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor(bgHex))
-                setPadding(24, 24, 24, 24)
-                setOnClickListener { onClick() }
-            }
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 14) }
-            layoutMainMenu.addView(b, lp)
-            return b
-        }
-
-        addMenuBtn("🚀 ЗАПУСТИТЬ ПЛАВАЮЩИЙ ВИДЖЕТ", "#00897B") {
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            } else {
-                val svc = Intent(this, FloatingService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-                moveTaskToBack(true)
-            }
-        }
-
-        val btnLimit = addMenuBtn("🚦 Лимит скорости: $speedLimit км/ч", "#263238") {}
-        btnLimit.setOnClickListener {
-            val limits = arrayOf("50 км/ч", "70 км/ч", "80 км/ч", "90 км/ч", "100 км/ч", "110 км/ч")
-            val vals = intArrayOf(50, 70, 80, 90, 100, 110)
-            AlertDialog.Builder(this)
-                .setTitle("Выберите лимит скорости")
-                .setItems(limits) { _, i ->
-                    speedLimit = vals[i]
-                    prefs.edit().putInt("SPEED_LIMIT", speedLimit).apply()
-                    btnLimit.text = "🚦 Лимит скорости: $speedLimit км/ч"
-                    sendBroadcast(Intent("UPDATE_WIDGET_CONFIG"))
-                }.show()
-        }
-
-        addMenuBtn("🔊 Настройки звука и голоса", "#263238") { showAudioSettingsDialog(prefs) }
-        addMenuBtn("🧭 Навигаторы автозапуска", "#263238") { showNavAppsPickerDialog(prefs) }
-        addMenuBtn("📍 Мои участки и калибровка", "#37474F") { showZoneCalibrateDialog() }
-        addMenuBtn("📌 Ярлык «Waze+» на рабочий стол", "#1565C0") { createWazePlusShortcut() }
-
-                val btnAcc = addMenuBtn(
-            if (isNavServiceEnabled()) "✅ Автозапуск с навигатором: ВКЛ" else "🔴 Включить автозапуск с навигатором",
-            if (isNavServiceEnabled()) "#2E7D32" else "#455A64"
-        ) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-
-
-        menuScroll.addView(layoutMainMenu)
-        root.addView(menuScroll)
-
-        layoutFullScreen = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(32, 32, 32, 32)
-            visibility = View.GONE
-        }
-
-        tvStatus = TextView(this).apply { text = "Обычный режим"; textSize = 16f; setTextColor(Color.LTGRAY) }
-        tvBigAvgSpeed = TextView(this).apply {
-            text = "0.0"
-            textSize = 92f
-            setTypeface(null, Typeface.BOLD)
+        tvAvgSpeed = TextView(this).apply {
+            text = "0.0 км/ч"
+            textSize = 64f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#00E676"))
-        }
-        tvSubDetails = TextView(this).apply { text = "0 км/ч • 0.00 км • 00:00"; textSize = 18f; setTextColor(Color.WHITE) }
-        tvAdvice = TextView(this).apply {
-            text = "Нажмите СТАРТ для замера"
-            textSize = 18f
-            setTextColor(Color.YELLOW)
             gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 24)
         }
+
+        tvStatus = TextView(this).apply {
+            text = "Обычный режим"
+            textSize = 14f
+            setTextColor(Color.GRAY)
+            gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 18)
+        }
+
         btnToggle = Button(this).apply {
             text = "СТАРТ (НА ВЕСЬ ЭКРАН)"
-            textSize = 18f
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
             setBackgroundColor(Color.parseColor("#00C853"))
             setTextColor(Color.BLACK)
-            setPadding(40, 28, 40, 28)
-            setOnClickListener { toggleFullScreenTracking() }
+            setPadding(24, 22, 24, 22)
+            setOnClickListener { toggleTracking() }
+        }
+        tvLimitLabel = TextView(this).apply {
+            text = "Лимит: $speedLimit (запас +$speedTolerance)"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, 26, 0, 12)
         }
 
-        val btnBack = Button(this).apply {
-            text = "⬅ Назад в меню"
+        val limitRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf(0 to "ВЫКЛ", 50 to "50", 70 to "70", 90 to "90").forEach { (lim, label) ->
+            val btn = Button(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#2A2A2A"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(5, 4, 5, 4)
+                }
+                setOnClickListener { applyNewLimit(lim, speedTolerance, prefs, tvLimitLabel) }
+            }
+            limitRow.addView(btn)
+        }
+
+        val tolRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf(0, 3, 5, 8).forEach { tol ->
+            val btn = Button(this).apply {
+                text = "+$tol"
+                textSize = 14f
+                setTextColor(Color.parseColor("#80CBC4"))
+                setBackgroundColor(Color.parseColor("#222222"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(5, 4, 5, 16)
+                }
+                setOnClickListener { applyNewLimit(speedLimit, tol, prefs, tvLimitLabel) }
+            }
+            tolRow.addView(btn)
+        }
+
+        val btnOverlay = Button(this).apply {
+            text = "ОТКРЫТЬ ПОВЕРХ ОКОН"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundColor(Color.parseColor("#2979FF"))
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.DKGRAY)
+            setPadding(24, 24, 24, 24)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 14 }
+            setOnClickListener { startOverlayMode() }
+        }
+
+        val btnCloseOverlay = Button(this).apply {
+            text = "УБРАТЬ ВИДЖЕТ С ЭКРАНА"
+            textSize = 12f
+            setBackgroundColor(Color.parseColor("#2A1818"))
+            setTextColor(Color.parseColor("#FF5252"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 10 }
             setOnClickListener {
-                layoutFullScreen.visibility = View.GONE
-                layoutMainMenu.visibility = View.VISIBLE
+                stopService(Intent(this@MainActivity, FloatingService::class.java))
+                Toast.makeText(this@MainActivity, "Виджет выключен", Toast.LENGTH_SHORT).show()
             }
         }
 
-        layoutFullScreen.addView(tvStatus)
-        layoutFullScreen.addView(tvBigAvgSpeed)
-        layoutFullScreen.addView(tvSubDetails)
-        layoutFullScreen.addView(tvAdvice)
-        layoutFullScreen.addView(btnToggle)
-        layoutFullScreen.addView(btnBack, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, 20, 0, 0) })
-
-        root.addView(layoutFullScreen)
-        setContentView(root)
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
+        val bottomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 20 }
         }
+
+        val btnSettings = Button(this).apply {
+            text = "⚙️ НАСТРОЙКИ"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#242424"))
+                cornerRadius = 18f
+                setStroke(2, Color.parseColor("#3D3D3D"))
+            }
+            setPadding(12, 20, 12, 20)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = 8
+            }
+            setOnClickListener { showSettingsDialog(prefs) }
+        }
+
+        val btnHistory = Button(this).apply {
+            text = "📊 ИСТОРИЯ"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#242424"))
+                cornerRadius = 18f
+                setStroke(2, Color.parseColor("#3D3D3D"))
+            }
+            setPadding(12, 20, 12, 20)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = 8
+            }
+            setOnClickListener { showHistoryDialog(prefs) }
+        }
+        bottomRow.addView(btnSettings)
+        bottomRow.addView(btnHistory)
+        val btnWazeCombo = Button(this).apply {
+            text = "🚗 ЗАПУСТИТЬ WAZE + ВИДЖЕТ"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundColor(Color.parseColor("#00B0FF"))
+            setTextColor(Color.BLACK)
+            setPadding(20, 18, 20, 18)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                } else {
+                    val svc = Intent(this@MainActivity, FloatingService::class.java)
+                                    svc.putExtra("FROM_NAV_COMBO", true)
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+                    val wazeIntent = packageManager.getLaunchIntentForPackage("com.waze")
+                        ?: packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+                    if (wazeIntent != null) {
+                        startActivity(wazeIntent)
+                    } else {
+                        Toast.makeText(this@MainActivity, "Waze не найден, виджет запущен", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+
+        listOf(
+            tvAvgSpeed, tvStatus, btnToggle,
+            tvLimitLabel, limitRow, tolRow,
+            btnWazeCombo, btnOverlay, btnCloseOverlay, bottomRow
+        ).forEach { layout.addView(it) }
+
+        setContentView(rootScroll)
+        locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
+        requestPermissions()
     }
 
-    private fun showAudioSettingsDialog(prefs: SharedPreferences) {
+    private fun showSettingsDialog(prefs: android.content.SharedPreferences) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 20, 40, 20)
+            setPadding(40, 24, 40, 16)
         }
 
-        val cbBeep = CheckBox(this).apply {
-            text = "🔔 Звуковой сигнал (бип) при превышении"
-            isChecked = prefs.getBoolean("ALERT_BEEP", true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("ALERT_BEEP", checked).apply()
-                sendBroadcast(Intent("UPDATE_WIDGET_CONFIG"))
-            }
+        val radioGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            gravity = Gravity.CENTER
         }
-        val cbVoice = CheckBox(this).apply {
-            text = "🗣️ Голосовая подсказка при превышении"
-            isChecked = prefs.getBoolean("ALERT_VOICE", true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("ALERT_VOICE", checked).apply()
-                sendBroadcast(Intent("UPDATE_WIDGET_CONFIG"))
-            }
+        val rbCircle = RadioButton(this).apply { text = "Круглый   "; textSize = 14f }
+        val rbSquare = RadioButton(this).apply { text = "Квадратный"; textSize = 14f }
+        radioGroup.addView(rbCircle)
+        radioGroup.addView(rbSquare)
+        if (prefs.getBoolean("IS_CIRCLE", true)) rbCircle.isChecked = true else rbSquare.isChecked = true
+        radioGroup.setOnCheckedChangeListener { _, checkedId ->
+            prefs.edit().putBoolean("IS_CIRCLE", checkedId == rbCircle.id).apply()
+            notifyWidgetUpdate()
         }
-        box.addView(cbBeep)
-        box.addView(cbVoice)
 
-        val tvVol = TextView(this).apply {
-            val v = prefs.getInt("ALERT_VOLUME", 90)
-            text = "\nГромкость оповещений: $v%"
+        val tvSizeLabel = TextView(this).apply {
+            text = "Размер виджета: ${prefs.getInt("SIZE", 110)}"
+            textSize = 13f
+            setPadding(0, 16, 0, 4)
         }
-        val seekVol = SeekBar(this).apply {
-            max = 100
-            progress = prefs.getInt("ALERT_VOLUME", 90)
+        val seekSize = SeekBar(this).apply {
+            max = 110
+            progress = (prefs.getInt("SIZE", 110) - 90).coerceIn(0, 110)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    tvVol.text = "\nГромкость оповещений: $p%"
-                    prefs.edit().putInt("ALERT_VOLUME", p).apply()
-                    sendBroadcast(Intent("UPDATE_WIDGET_CONFIG"))
+                    val sz = p + 90
+                    tvSizeLabel.text = "Размер виджета: $sz"
+                    prefs.edit().putInt("SIZE", sz).apply()
+                    if (fromUser) notifyWidgetUpdate()
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-        box.addView(tvVol)
-        box.addView(seekVol)
 
-        val tvTone = TextView(this).apply { text = "\nВыберите мелодию сигнала:" }
-        box.addView(tvTone)
+        val tvAlphaLabel = TextView(this).apply {
+            text = "Непрозрачность: ${prefs.getInt("ALPHA", 90)}%"
+            textSize = 13f
+            setPadding(0, 14, 0, 4)
+        }
+        val seekAlpha = SeekBar(this).apply {
+            max = 80
+            progress = (prefs.getInt("ALPHA", 90) - 20).coerceIn(0, 80)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val al = p + 20
+                    tvAlphaLabel.text = "Непрозрачность: $al%"
+                    prefs.edit().putInt("ALPHA", al).apply()
+                    if (fromUser) notifyWidgetUpdate()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
 
-        val toneNames = arrayOf("1. Короткий бип", "2. Двойной сигнал", "3. Мягкий звонок", "4. Приятный тон", "5. Внимание (высокий)")
-        val toneCodes = intArrayOf(
-            ToneGenerator.TONE_PROP_BEEP,
-            ToneGenerator.TONE_PROP_BEEP2,
-            ToneGenerator.TONE_PROP_ACK,
-            ToneGenerator.TONE_SUP_CONFIRM,
-            ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD
-        )
-        val savedTone = prefs.getInt("ALERT_TONE", ToneGenerator.TONE_PROP_BEEP)
-        val rg = RadioGroup(this)
-
-        toneNames.forEachIndexed { idx, label ->
-            val rb = RadioButton(this).apply {
-                id = View.generateViewId()
-                text = label
-                isChecked = (toneCodes[idx] == savedTone)
-                setOnClickListener {
-                    prefs.edit().putInt("ALERT_TONE", toneCodes[idx]).apply()
-                    sendBroadcast(Intent("UPDATE_WIDGET_CONFIG"))
-                    try {
-                        val vol = prefs.getInt("ALERT_VOLUME", 90)
-                        val tg = ToneGenerator(AudioManager.STREAM_ALARM, vol)
-                        tg.startTone(toneCodes[idx], 220)
-                    } catch (_: Exception) {}
+        val customRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 18, 0, 10)
+        }
+        val etCustom = EditText(this).apply {
+            hint = "Свой лимит (напр. 85)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnCustomOk = Button(this).apply {
+            text = "ОК"
+            setOnClickListener {
+                val valLim = etCustom.text.toString().toIntOrNull()
+                if (valLim != null && valLim in 0..300) {
+                    applyNewLimit(valLim, speedTolerance, prefs, tvLimitLabel)
+                    Toast.makeText(this@MainActivity, "Лимит $valLim установлен", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "Введите число от 0 до 300", Toast.LENGTH_SHORT).show()
                 }
             }
-            rg.addView(rb)
         }
-        box.addView(rg)
+        customRow.addView(etCustom)
+        customRow.addView(btnCustomOk)
 
-        AlertDialog.Builder(this)
-            .setTitle("🔊 Настройки звука и голоса")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Готово", null)
-            .show()
-    }
-        private fun isNavServiceEnabled(): Boolean {
-        val expected = "$packageName/${NavAccessibilityService::class.java.canonicalName}"
-        val enabledServices = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
-    }
-
-    private fun createWazePlusShortcut() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val sm = getSystemService(ShortcutManager::class.java)
-            if (sm != null && sm.isRequestPinShortcutSupported) {
-                val shortcutIntent = Intent(this, MainActivity::class.java).apply {
-                    action = Intent.ACTION_VIEW
-                    putExtra("SHORTCUT_WAZE_PLUS", true)
-                }
-                val info = ShortcutInfo.Builder(this, "waze_plus_combo")
-                    .setShortLabel("Waze+")
-                    .setLongLabel("Waze + средняя скорость")
-                    .setIcon(Icon.createWithResource(this, android.R.drawable.ic_menu_compass))
-                    .setIntent(shortcutIntent)
-                    .build()
-                sm.requestPinShortcut(info, null)
-                Toast.makeText(this, "📌 Ярлык «Waze+» добавляется на рабочий стол!", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "Лаунчер не поддерживает ярлыки", Toast.LENGTH_SHORT).show()
+        val swYellow = Switch(this).apply {
+            text = "🟡 Жёлтая зона (за 2 км/ч)"
+            textSize = 13f
+            isChecked = prefs.getBoolean("YELLOW_ZONE", true)
+            setPadding(0, 12, 0, 12)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("YELLOW_ZONE", isChecked).apply()
+                notifyWidgetUpdate()
             }
         }
-    }
-    private fun showZoneCalibrateDialog() {
-        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        val hasA = prefs.contains("CAL_LAT_A")
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(40, 20, 40, 15)
-        }
-        val tvStatus = TextView(this).apply {
-            text = if (hasA) "✅ Точка А записана! Нажмите «Точка Б» под второй рамкой." else "1. Под первой рамкой → «Точка А».\n2. Под второй рамкой → «Точка Б»."
-            setPadding(0, 0, 0, 12)
-        }
-        fun getGpsNow(): Location? {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
-            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            return lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-        }
 
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnA = Button(this).apply {
-            text = "📍 Точка А"
-            setOnClickListener {
-                val loc = getGpsNow()
-                if (loc != null) {
-                    prefs.edit().putFloat("CAL_LAT_A", loc.latitude.toFloat()).putFloat("CAL_LON_A", loc.longitude.toFloat()).apply()
-                    tvStatus.text = "✅ Точка А: ${String.format(Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude)}"
-                    Toast.makeText(this@MainActivity, "📍 Точка А сохранена!", Toast.LENGTH_SHORT).show()
-                } else Toast.makeText(this@MainActivity, "Нет GPS сигнала.", Toast.LENGTH_SHORT).show()
+        val swAutoReset = Switch(this).apply {
+            text = "⏱ Авто-сброс (стоянка > 3 мин)"
+            textSize = 13f
+            isChecked = prefs.getBoolean("AUTO_RESET", true)
+            setPadding(0, 12, 0, 8)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("AUTO_RESET", isChecked).apply()
+                notifyWidgetUpdate()
             }
         }
-        val btnB = Button(this).apply {
-            text = "🏁 Точка Б"
-            setOnClickListener {
-                val loc = getGpsNow()
-                if (loc != null && prefs.contains("CAL_LAT_A")) {
-                    val latA = prefs.getFloat("CAL_LAT_A", 0f).toDouble()
-                    val lonA = prefs.getFloat("CAL_LON_A", 0f).toDouble()
-                    val distKm = LatviaSpeedZones.distanceMeters(latA, lonA, loc.latitude, loc.longitude) / 1000f
-                    val editBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 10) }
-                    val etName = EditText(this@MainActivity).apply { hint = "Название"; setText("Участок (${String.format(Locale.US, "%.1f", distKm)} км)") }
-                    val etLimit = EditText(this@MainActivity).apply { hint = "Лимит км/ч"; inputType = InputType.TYPE_CLASS_NUMBER; setText(prefs.getInt("SPEED_LIMIT", 90).toString()) }
-                    editBox.addView(etName); editBox.addView(etLimit)
+        val swAutoNav = Switch(this).apply {
+            text = "🚗 Автозапуск с навигатором"
+            textSize = 13f
+            isChecked = prefs.getBoolean("AUTO_LAUNCH_NAV", false)
+            setPadding(0, 12, 0, 8)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("AUTO_LAUNCH_NAV", isChecked).apply()
+                if (isChecked && !isNavServiceEnabled()) {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Сохранить (${String.format(Locale.US, "%.2f", distKm)} км)")
-                        .setView(editBox)
-                        .setPositiveButton("Сохранить") { _, _ ->
-                            val zName = etName.text.toString().trim().ifEmpty { "Мой участок LV" }
-                            val zLim = etLimit.text.toString().toIntOrNull() ?: 90
-                            LatviaSpeedZones.addCustomZone(this@MainActivity, SpeedZone("USER_${System.currentTimeMillis()}", zName, latA, lonA, loc.latitude, loc.longitude, zLim))
-                            prefs.edit().remove("CAL_LAT_A").remove("CAL_LON_A").apply()
-                            Toast.makeText(this@MainActivity, "🏁 Участок «$zName» сохранён!", Toast.LENGTH_SHORT).show()
-                            showZoneCalibrateDialog()
+                        .setTitle("Нужно разрешение")
+                        .setMessage("Чтобы виджет сам запускался при открытии Waze или Карт, включите «Средняя скорость» в разделе «Специальные возможности».")
+                        .setPositiveButton("Открыть настройки") { _, _ ->
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
-                        .setNegativeButton("Отмена", null)
+                        .setNegativeButton("Позже", null)
                         .show()
-                } else Toast.makeText(this@MainActivity, "Сначала запишите точку А.", Toast.LENGTH_SHORT).show()
+                }
             }
         }
-        btnRow.addView(btnA); btnRow.addView(btnB)
-        box.addView(tvStatus); box.addView(btnRow)
+        val swLatviaZones = Switch(this).apply {
+            text = "🇱🇻 Участки Латвии (автостарт/финиш)"
+            textSize = 13f
+            isChecked = prefs.getBoolean("AUTO_ZONES_LV", true)
+            setPadding(0, 12, 0, 8)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("AUTO_ZONES_LV", isChecked).apply()
+                notifyWidgetUpdate()
+            }
+        }
 
-        val customZones = LatviaSpeedZones.getCustomZones(this)
-        if (customZones.isNotEmpty()) {
-            box.addView(TextView(this).apply { text = "\n📋 Сохранённые участки (${customZones.size}):"; setPadding(0, 10, 0, 6) })
-            for (z in customZones) {
-                val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 8, 0, 8) }
-                row.addView(TextView(this).apply {
-                    text = "• ${z.name} — ${String.format(Locale.US, "%.2f", z.lengthKm())} км (${z.limit} км/ч)\n  А: ${String.format(Locale.US, "%.5f, %.5f", z.latA, z.lonA)} → Б: ${String.format(Locale.US, "%.5f, %.5f", z.latB, z.lonB)}"
-                    textSize = 12f
-                })
-                val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                actions.addView(Button(this).apply {
-                    text = "✏️ Изменить"; textSize = 11f
-                    setOnClickListener {
-                        val eBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 15, 40, 10) }
-                        val eName = EditText(this@MainActivity).apply { setText(z.name) }
-                        val eLim = EditText(this@MainActivity).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(z.limit.toString()) }
-                        val eCoordA = EditText(this@MainActivity).apply { setText("${z.latA}, ${z.lonA}") }
-                        val eCoordB = EditText(this@MainActivity).apply { setText("${z.latB}, ${z.lonB}") }
-                        listOf(eName, eLim, eCoordA, eCoordB).forEach { eBox.addView(it) }
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("✏️ Редактировать участок")
-                            .setView(eBox)
-                            .setPositiveButton("Сохранить") { _, _ ->
-                                val pA = eCoordA.text.toString().split(",").mapNotNull { it.trim().toDoubleOrNull() }
-                                val pB = eCoordB.text.toString().split(",").mapNotNull { it.trim().toDoubleOrNull() }
-                                LatviaSpeedZones.updateCustomZone(this@MainActivity, SpeedZone(z.id, eName.text.toString().trim().ifEmpty { z.name }, if (pA.size == 2) pA[0] else z.latA, if (pA.size == 2) pA[1] else z.lonA, if (pB.size == 2) pB[0] else z.latB, if (pB.size == 2) pB[1] else z.lonB, eLim.text.toString().toIntOrNull() ?: z.limit))
-                                showZoneCalibrateDialog()
-                            }
-                            .setNegativeButton("Отмена", null)
-                            .show()
-                    }
-                })
-                actions.addView(Button(this).apply {
-                    text = "🗑️ Удалить"; textSize = 11f
-                    setOnClickListener {
-                        LatviaSpeedZones.deleteCustomZone(this@MainActivity, z.id)
-                        showZoneCalibrateDialog()
-                    }
-                })
-                row.addView(actions)
-                box.addView(row)
+        val btnSelectNavApps = Button(this).apply {
+            text = "📱 Выбрать приложения (Waze, Карты...)"
+            textSize = 12.5f
+            setOnClickListener {
+                showNavAppsPickerDialog(prefs)
             }
         }
+listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset, swAutoNav, swLatviaZones, btnSelectNavApps )
+            .forEach { box.addView(it) }
 
         AlertDialog.Builder(this)
-            .setTitle("📍 Мои участки и калибровка")
-            .setView(ScrollView(this).apply { addView(box) })
+            .setTitle("⚙️ Настройки виджета")
+            .setView(box)
             .setPositiveButton("Готово", null)
             .show()
     }
 
-    private fun showNavAppsPickerDialog(prefs: SharedPreferences) {
-        val pm = packageManager
-        val installed = pm.getInstalledApplications(0)
-            .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != packageName }
-            .sortedWith(compareBy({
-                it.packageName !in setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
-            }, {
-                pm.getApplicationLabel(it).toString().lowercase()
-            }))
-
-        val labels = installed.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
-        val packages = installed.map { it.packageName }
-        val defaultSet = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
-        val currentSet = (prefs.getStringSet("NAV_PACKAGES", defaultSet) ?: defaultSet).toMutableSet()
-        val checkedItems = BooleanArray(packages.size) { i -> packages[i] in currentSet }
-
+    private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
+        val raw = prefs.getString("HISTORY_LIST", "") ?: ""
+        val msg = if (raw.isEmpty()) "История пока пуста.\nПроедьте участок и нажмите «Стоп» на виджете." else raw
         AlertDialog.Builder(this)
-            .setTitle("Запускать виджет вместе с:")
-            .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
-                if (isChecked) currentSet.add(packages[which]) else currentSet.remove(packages[which])
-            }
-            .setPositiveButton("Сохранить") { _, _ ->
-                prefs.edit().putStringSet("NAV_PACKAGES", currentSet).apply()
-                Toast.makeText(this, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
-    }
-
-    private fun showHistoryDialog() {
-        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        val hist = prefs.getString("TRIP_HISTORY", null) ?: "История поездок пока пуста."
-        AlertDialog.Builder(this)
-            .setTitle("📜 История поездок")
-            .setMessage(hist)
+            .setTitle("📊 История замеров")
+            .setMessage(msg)
             .setPositiveButton("Закрыть", null)
             .setNeutralButton("Очистить") { _, _ ->
-                prefs.edit().remove("TRIP_HISTORY").apply()
+                prefs.edit().remove("HISTORY_LIST").apply()
                 Toast.makeText(this, "История очищена", Toast.LENGTH_SHORT).show()
             }
             .show()
     }
 
-    @SuppressLint("MissingPermission")
-    private fun toggleFullScreenTracking() {
+    private fun applyNewLimit(lim: Int, tol: Int, prefs: android.content.SharedPreferences, label: TextView) {
+        speedLimit = lim
+        speedTolerance = tol
+        label.text = "Лимит: $speedLimit (запас +$speedTolerance)"
+        prefs.edit().putInt("LIMIT", speedLimit).putInt("TOLERANCE", speedTolerance).apply()
+        notifyWidgetUpdate()
+    }
+
+    private fun notifyWidgetUpdate() {
+        if (FloatingService.isRunning) {
+            val intent = Intent(this, FloatingService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+            else startService(intent)
+        }
+    }
+
+    private fun startOverlayMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Разрешите показ поверх других окон!", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        val intent = Intent(this, FloatingService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+        else startService(intent)
+        moveTaskToBack(true)
+    }
+
+    private fun requestPermissions() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 1)
+        }
+    }
+
+    private fun toggleTracking() {
         if (!isTracking) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions()
+                return
+            }
             isTracking = true
-            totalDistance = 0f
             startTime = System.currentTimeMillis()
+            totalDistance = 0f
             lastLocation = null
             btnToggle.text = "СТОП"
             btnToggle.setBackgroundColor(Color.parseColor("#D50000"))
@@ -522,38 +493,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
             handler.removeCallbacks(timerRunnable)
         }
     }
-    private fun updateFullScreenStats() {
-        val elapsedSec = (System.currentTimeMillis() - startTime) / 1000L
-        if (elapsedSec <= 0L) return
-        val avgKmh = (totalDistance / elapsedSec) * 3.6f
-        tvBigAvgSpeed.text = String.format(Locale.US, "%.1f", avgKmh)
-        val distKm = totalDistance / 1000f
-        val mins = elapsedSec / 60L
-        val secs = elapsedSec % 60L
-        tvSubDetails.text = String.format(Locale.US, "Дистанция: %.2f км | Время: %02d:%02d", distKm, mins, secs)
-
-        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        val voiceOn = prefs.getBoolean("VOICE_ENABLED", true)
-        val beepOn = prefs.getBoolean("BEEP_ENABLED", true)
-        val toneType = prefs.getInt("BEEP_TONE", ToneGenerator.TONE_PROP_BEEP)
-
-        if (avgKmh > speedLimit) {
-            tvBigAvgSpeed.setTextColor(Color.parseColor("#FF5252"))
-            tvAdvice.text = "⚠️ Превышение лимита $speedLimit км/ч!"
-            if (System.currentTimeMillis() - lastSpokenTime > 12000L) {
-                lastSpokenTime = System.currentTimeMillis()
-                if (beepOn) {
-                    try { ToneGenerator(AudioManager.STREAM_ALARM, 90).startTone(toneType, 250) } catch (_: Exception) {}
-                }
-                if (voiceOn) {
-                    tts?.speak("Снизьте скорость, средняя ${avgKmh.toInt()}", TextToSpeech.QUEUE_FLUSH, null, null)
-                }
-            }
-        } else {
-            tvBigAvgSpeed.setTextColor(Color.parseColor("#00E676"))
-            tvAdvice.text = "В пределах нормы (лимит $speedLimit км/ч)"
-        }
-    }
 
     override fun onLocationChanged(location: Location) {
         if (isTracking) {
@@ -565,11 +504,41 @@ class MainActivity : AppCompatActivity(), LocationListener {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(timerRunnable)
-        tts?.stop()
-        tts?.shutdown()
-        if (::locationManager.isInitialized) {
-            locationManager.removeUpdates(this)
-        }
+        locationManager.removeUpdates(this)
     }
-}
+        private fun isNavServiceEnabled(): Boolean {
+        val expected = "$packageName/${NavAccessibilityService::class.java.canonicalName}"
+        val enabledServices = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
 
+    private fun showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
+        val pm = packageManager
+        val installed = pm.getInstalledApplications(0)
+            .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != packageName }
+            .sortedWith(compareBy({
+                it.packageName !in setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
+            }, {
+                pm.getApplicationLabel(it).toString().lowercase()
+            }))
+
+        val labels = installed.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
+        val packages = installed.map { it.packageName }
+        val defaultSet = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
+        val currentSet = (prefs.getStringSet("NAV_PACKAGES", defaultSet) ?: defaultSet).toMutableSet()
+        val checkedItems = packages.map { it in currentSet }.toBooleanArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Запускать виджет вместе с:")
+            .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
+                if (isChecked) currentSet.add(packages[which]) else currentSet.remove(packages[which])
+            }
+            .setPositiveButton("Сохранить") { _, _ ->
+                prefs.edit().putStringSet("NAV_PACKAGES", currentSet).apply()
+                Toast.makeText(this, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+}
