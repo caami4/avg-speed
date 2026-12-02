@@ -572,3 +572,4 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
 }
+
