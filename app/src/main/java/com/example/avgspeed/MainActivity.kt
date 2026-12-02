@@ -760,7 +760,7 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
         return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
-       private fun showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
+           fun MainActivity.showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
         val ctx: Context = this
         val pm = ctx.packageManager
         val installed = pm.getInstalledApplications(0)
