@@ -746,7 +746,6 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
             lastLocation?.let { totalDistance += it.distanceTo(location) }
             lastLocation = location
         }
-    }
 
     override fun onDestroy() {
         super.onDestroy()
