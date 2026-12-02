@@ -63,7 +63,16 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-                if (intent?.getBooleanExtra("AUTO_START_WIDGET", false) == true) {
+                if (intent?.getBooleanExtra("SHORTCUT_WAZE_PLUS", false) == true) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+                val svc = Intent(this, FloatingService::class.java).apply { putExtra("FROM_NAV_COMBO", true) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+                packageManager.getLaunchIntentForPackage("com.waze")?.let { startActivity(it) }
+                finish()
+                return
+            }
+        }
+      if (intent?.getBooleanExtra("AUTO_START_WIDGET", false) == true) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
                 val svc = Intent(this, FloatingService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
@@ -409,17 +418,156 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 showNavAppsPickerDialog(prefs)
             }
         }
-listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset, swAutoNav, swLatviaZones, btnSelectNavApps )
-            .forEach { box.addView(it) }
+        val btnAudioMenu = Button(this).apply {
+            text = "🔊 Настройки звука и голоса"
+            textSize = 12.5f
+            setOnClickListener { showAudioSettingsDialog(prefs) }
+        }
+        val btnCalibrateZone = Button(this).apply {
+            text = "📍 Записать координаты радара (А / Б)"
+            textSize = 12.5f
+            setOnClickListener { showZoneCalibrateDialog() }
+        }
+        val btnPinShortcut = Button(this).apply {
+            text = "📌 Ярлык «Waze+» на рабочий стол"
+            textSize = 12.5f
+            setOnClickListener { createWazePlusShortcut() }
+        }
 
+        listOf(radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha, customRow, swYellow, swAutoReset, swAutoNav, swLatviaZones, btnAudioMenu, btnCalibrateZone, btnPinShortcut, btnSelectNavApps).forEach {
+            box.addView(it)
+        }
+
+        val scroll = ScrollView(this).apply { addView(box) }
         AlertDialog.Builder(this)
             .setTitle("⚙️ Настройки виджета")
-            .setView(box)
+            .setView(scroll)
             .setPositiveButton("Готово", null)
             .show()
     }
 
-    private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
+    private fun showAudioSettingsDialog(prefs: android.content.SharedPreferences) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(45, 25, 45, 15)
+        }
+        val swAllSound = Switch(this).apply {
+            text = "🔊 Весь звук (общий)"
+            isChecked = prefs.getBoolean("SOUND_ALL", true)
+            setPadding(0, 8, 0, 8)
+            setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("SOUND_ALL", c).apply(); notifyWidgetUpdate() }
+        }
+        val swVoice = Switch(this).apply {
+            text = "🗣️ Голосовые подсказки (TTS)"
+            isChecked = prefs.getBoolean("SOUND_VOICE", true)
+            setPadding(0, 8, 0, 8)
+            setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("SOUND_VOICE", c).apply(); notifyWidgetUpdate() }
+        }
+        val swBeep = Switch(this).apply {
+            text = "🔔 Звуковой сигнал (бип)"
+            isChecked = prefs.getBoolean("SOUND_BEEP", true)
+            setPadding(0, 8, 0, 8)
+            setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("SOUND_BEEP", c).apply(); notifyWidgetUpdate() }
+        }
+        val tvVol = TextView(this).apply {
+            text = "Громкость оповещений: ${prefs.getInt("SOUND_VOLUME", 80)}%"
+            setPadding(0, 12, 0, 4)
+        }
+        val seekVol = SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("SOUND_VOLUME", 80)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    tvVol.text = "Громкость оповещений: $p%"
+                    prefs.edit().putInt("SOUND_VOLUME", p).apply()
+                    if (fromUser) notifyWidgetUpdate()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        val toneNames = arrayOf("1. Короткий бип", "2. Двойной сигнал", "3. Мягкий тон", "4. Сигнал тревоги", "5. Классический писк")
+        val toneCodes = intArrayOf(
+            android.media.ToneGenerator.TONE_PROP_BEEP,
+            android.media.ToneGenerator.TONE_PROP_BEEP2,
+            android.media.ToneGenerator.TONE_PROP_ACK,
+            android.media.ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD,
+            android.media.ToneGenerator.TONE_SUP_ERROR
+        )
+        val rgTones = RadioGroup(this)
+        val savedTone = prefs.getInt("SOUND_TONE", toneCodes[0])
+        toneNames.forEachIndexed { idx, label ->
+            val rb = RadioButton(this).apply {
+                text = label
+                isChecked = (toneCodes[idx] == savedTone)
+                setOnClickListener {
+                    prefs.edit().putInt("SOUND_TONE", toneCodes[idx]).apply()
+                    notifyWidgetUpdate()
+                    try {
+                        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, prefs.getInt("SOUND_VOLUME", 80))
+                        tg.startTone(toneCodes[idx], 220)
+                    } catch (_: Exception) {}
+                }
+            }
+            rgTones.addView(rb)
+        }
+        listOf(swAllSound, swVoice, swBeep, tvVol, seekVol, rgTones).forEach { box.addView(it) }
+        AlertDialog.Builder(this)
+            .setTitle("🔊 Настройки звука")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Готово", null)
+            .show()
+    }
+
+    private fun showZoneCalibrateDialog() {
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val hasA = prefs.contains("CAL_LAT_A")
+        val info = if (hasA) "✅ Точка А записана! Проедьте вторую рамку и нажмите «Записать точку Б»." else "Подъедьте к первой рамке радара и нажмите «Записать точку А»."
+        AlertDialog.Builder(this)
+            .setTitle("📍 Калибровка радара по GPS")
+            .setMessage(info)
+            .setPositiveButton("Записать точку А") { _, _ ->
+                val loc = lastLocation
+                if (loc != null) {
+                    prefs.edit().putFloat("CAL_LAT_A", loc.latitude.toFloat()).putFloat("CAL_LON_A", loc.longitude.toFloat()).apply()
+                    Toast.makeText(this, "📍 Точка А сохранена!", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(this, "Нет сигнала GPS. Включите замер на секунду.", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Записать точку Б") { _, _ ->
+                val loc = lastLocation
+                if (loc != null && prefs.contains("CAL_LAT_A")) {
+                    val latA = prefs.getFloat("CAL_LAT_A", 0f).toDouble()
+                    val lonA = prefs.getFloat("CAL_LON_A", 0f).toDouble()
+                    LatviaSpeedZones.addCustomZone(this, SpeedZone("USER_${System.currentTimeMillis()}", "Мой участок LV", latA, lonA, loc.latitude, loc.longitude, speedLimit))
+                    prefs.edit().remove("CAL_LAT_A").remove("CAL_LON_A").apply()
+                    Toast.makeText(this, "🏁 Участок сохранён (работает туда и обратно)!", Toast.LENGTH_LONG).show()
+                } else Toast.makeText(this, "Сначала запишите точку А и дождитесь GPS.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun createWazePlusShortcut() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val sm = getSystemService(android.content.pm.ShortcutManager::class.java)
+            if (sm != null && sm.isRequestPinShortcutSupported) {
+                val shortcutIntent = Intent(this, MainActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    putExtra("SHORTCUT_WAZE_PLUS", true)
+                }
+                val info = android.content.pm.ShortcutInfo.Builder(this, "waze_plus_shortcut")
+                    .setShortLabel("Waze+")
+                    .setLongLabel("Waze + Средняя скорость")
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+                    .setIntent(shortcutIntent)
+                    .build()
+                sm.requestPinShortcut(info, null)
+                return
+            }
+        }
+        Toast.makeText(this, "Лаунчер не поддерживает авто-ярлыки, добавьте через виджеты.", Toast.LENGTH_LONG).show()
+    }
+private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
         val raw = prefs.getString("HISTORY_LIST", "") ?: ""
         val msg = if (raw.isEmpty()) "История пока пуста.\nПроедьте участок и нажмите «Стоп» на виджете." else raw
         AlertDialog.Builder(this)
