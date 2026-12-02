@@ -795,8 +795,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 val btnDel = Button(this).apply {
                     text = "🗑️"
                     setOnClickListener {
-                        LatviaSpeedZones.deleteCustomZone(this@MainActivity, idx)
-                        Toast.makeText(this@MainActivity, "Удалено", Toast.LENGTH_SHORT).show()
+                                            LatviaSpeedZones.deleteCustomZone(this@MainActivity, z.id)
+                                   Toast.makeText(this@MainActivity, "Удалено", Toast.LENGTH_SHORT).show()
                     }
                 }
                 row.addView(tvInfo, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
