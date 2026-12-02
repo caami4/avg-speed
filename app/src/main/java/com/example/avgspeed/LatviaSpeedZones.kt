@@ -13,7 +13,11 @@ data class SpeedZone(
     val latB: Double,
     val lonB: Double,
     val limit: Int
-)
+) {
+    fun lengthKm(): Float {
+        return LatviaSpeedZones.distanceMeters(latA, lonA, latB, lonB) / 1000f
+    }
+}
 
 data class ActiveZonePass(
     val zone: SpeedZone,
@@ -48,9 +52,9 @@ object LatviaSpeedZones {
         SpeedZone("P80_1", "P80: Tīnūži – Ziediņi", 56.8185, 24.5950, 56.8240, 24.6150, 90)
     )
 
-    fun getAllZones(ctx: Context): List<SpeedZone> {
+    fun getCustomZones(ctx: Context): MutableList<SpeedZone> {
         val prefs = ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        val raw = prefs.getString("CUSTOM_ZONES_JSON", null) ?: return defaultZones
+        val raw = prefs.getString("CUSTOM_ZONES_JSON", null) ?: return mutableListOf()
         val list = mutableListOf<SpeedZone>()
         try {
             val arr = JSONArray(raw)
@@ -66,20 +70,46 @@ object LatviaSpeedZones {
                 )
             }
         } catch (_: Exception) {}
-        return list + defaultZones
+        return list
+    }
+
+    private fun saveCustomZones(ctx: Context, list: List<SpeedZone>) {
+        val prefs = ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val arr = JSONArray()
+        for (z in list) {
+            val o = JSONObject().apply {
+                put("id", z.id); put("name", z.name)
+                put("latA", z.latA); put("lonA", z.lonA)
+                put("latB", z.latB); put("lonB", z.lonB)
+                put("limit", z.limit)
+            }
+            arr.put(o)
+        }
+        prefs.edit().putString("CUSTOM_ZONES_JSON", arr.toString()).apply()
+    }
+
+    fun getAllZones(ctx: Context): List<SpeedZone> {
+        return getCustomZones(ctx) + defaultZones
     }
 
     fun addCustomZone(ctx: Context, zone: SpeedZone) {
-        val prefs = ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        val arr = try { JSONArray(prefs.getString("CUSTOM_ZONES_JSON", "[]")) } catch (_: Exception) { JSONArray() }
-        val o = JSONObject().apply {
-            put("id", zone.id); put("name", zone.name)
-            put("latA", zone.latA); put("lonA", zone.lonA)
-            put("latB", zone.latB); put("lonB", zone.lonB)
-            put("limit", zone.limit)
+        val list = getCustomZones(ctx)
+        list.add(0, zone)
+        saveCustomZones(ctx, list)
+    }
+
+    fun updateCustomZone(ctx: Context, updated: SpeedZone) {
+        val list = getCustomZones(ctx)
+        val idx = list.indexOfFirst { it.id == updated.id }
+        if (idx >= 0) {
+            list[idx] = updated
+            saveCustomZones(ctx, list)
         }
-        arr.put(o)
-        prefs.edit().putString("CUSTOM_ZONES_JSON", arr.toString()).apply()
+    }
+
+    fun deleteCustomZone(ctx: Context, id: String) {
+        val list = getCustomZones(ctx).filter { it.id != id }
+        saveCustomZones(ctx, list)
     }
 
     fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
