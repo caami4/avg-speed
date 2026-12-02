@@ -782,10 +782,10 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
             .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
                 if (isChecked) currentSet.add(packages[which]) else currentSet.remove(packages[which])
             }
-                        .setPositiveButton("Сохранить") { _, _ ->
+                                  .setPositiveButton("Сохранить", android.content.DialogInterface.OnClickListener { _, _ ->
                 prefs.edit().putStringSet("NAV_PACKAGES", currentSet).apply()
-                Toast.makeText(applicationContext, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
-            }
+                Toast.makeText(this, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
+            })
             .setNegativeButton("Отмена", null)
             .show()
     }
