@@ -870,7 +870,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     }
                     .setNegativeButton("Отмена", null).show()
             }
-        }
+        
         btnRow.addView(btnA, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         btnRow.addView(btnB, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
