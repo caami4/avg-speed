@@ -484,7 +484,6 @@ class FloatingService : Service() {
         } else {
             stopTrackingAndSave(saveToHistory = true)
         }
-    }
 
     private fun stopTrackingAndSave(saveToHistory: Boolean) {
         if (saveToHistory && hasFirstFix && totalDistance >= 100f) {
