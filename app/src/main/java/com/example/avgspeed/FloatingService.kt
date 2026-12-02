@@ -200,8 +200,8 @@ class FloatingService : Service() {
         if (!useLatviaZones) return
         val pass = activePass
         if (pass == null) {
-            val entered = LatviaSpeedZones.checkGateEntry(loc.latitude, loc.longitude, 75f)
-            if (entered != null) {
+                       val entered = LatviaSpeedZones.checkGateEntry(this, loc.latitude, loc.longitude, 130f)
+ if (entered != null) {
                 activePass = entered
                 minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
                 savedLimitBeforeZone = speedLimit
@@ -215,7 +215,7 @@ class FloatingService : Service() {
                     isTracking = true
                     handler.post(timerRunnable)
                 }
-                Toast.makeText(this, "🇱🇻 Старт: ${entered.directionLabel} (${entered.zone.limit} км/ч)", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "🇱🇻 Старт: ${entered.directionLabel} (${entered.zone.limit} км/ч)", Toast.LENGTH_LONG).show(); playAlertBeep(),
             }
         } else {
             val distToEnd = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, pass.targetLat, pass.targetLon)
@@ -224,7 +224,7 @@ class FloatingService : Service() {
             if (distToEnd <= 80f) {
                 val hours = (System.currentTimeMillis() - startTime) / 3600000.0
                 val avg = if (hours > 0.0001) (totalDistance / 1000.0) / hours else 0.0
-                Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep(),
                 savedLimitBeforeZone?.let { speedLimit = it }
                 activePass = null
                 savedLimitBeforeZone = null
@@ -427,17 +427,36 @@ class FloatingService : Service() {
             val safeTarget = (speedLimit - (avgSpeed - speedLimit)).toInt().coerceAtLeast(10)
             tvHint.text = "ДЕРЖИ ~$safeTarget"
             val now = System.currentTimeMillis()
-            if (now - lastVoiceTime > 8000) {
-                tts?.speak("Средняя скорость ${avgSpeed.toInt()}, снизьте скорость", TextToSpeech.QUEUE_FLUSH, null, null)
-                lastVoiceTime = now
-            }
-        } else if (useYellowZone && speedLimit > 0 && avgSpeed >= (effectiveLimit - 2.0)) {
+                               if (now - lastVoiceTime > 8000) {
+                        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+                        if (prefs.getBoolean("SOUND_ALL", true)) {
+                            if (prefs.getBoolean("SOUND_BEEP", true)) playAlertBeep()
+                            if (prefs.getBoolean("SOUND_VOICE", true)) {
+                                val vol = (prefs.getInt("SOUND_VOLUME", 80) / 100f).coerceIn(0f, 1f)
+                                val params = android.os.Bundle().apply {
+                                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol)
+                                }
+                                tts?.speak("Средняя скорость ${avgSpeed.toInt()}, снизьте скорость", TextToSpeech.QUEUE_FLUSH, params, "speed_warn")
+                            }
+                        }
+                        lastVoiceTime = now
+                    }
+  } else if (useYellowZone && speedLimit > 0 && avgSpeed >= (effectiveLimit - 2.0)) {
             tvSpeed.setTextColor(Color.parseColor("#FFD600"))
             tvHint.text = limText
         } else {
             tvSpeed.setTextColor(Color.WHITE)
             tvHint.text = limText
         }
+        private fun playAlertBeep() {
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("SOUND_ALL", true) || !prefs.getBoolean("SOUND_BEEP", true)) return
+        try {
+            val vol = prefs.getInt("SOUND_VOLUME", 80).coerceIn(0, 100)
+            val tone = prefs.getInt("SOUND_TONE", android.media.ToneGenerator.TONE_PROP_BEEP)
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, vol)
+            tg.startTone(tone, 240)
+        } catch (_: Exception) {}
     }
     private fun toggleWidgetTracking() {
         if (!isTracking) {
