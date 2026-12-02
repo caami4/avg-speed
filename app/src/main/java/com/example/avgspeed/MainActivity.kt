@@ -761,10 +761,11 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
         return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
-    private fun showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
-        val pm = packageManager
+       private fun showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
+        val ctx: Context = this
+        val pm = ctx.packageManager
         val installed = pm.getInstalledApplications(0)
-            .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != packageName }
+            .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != ctx.packageName }
             .sortedWith(compareBy({
                 it.packageName !in setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
             }, {
@@ -775,19 +776,19 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
         val packages = installed.map { it.packageName }
         val defaultSet = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
         val currentSet = (prefs.getStringSet("NAV_PACKAGES", defaultSet) ?: defaultSet).toMutableSet()
-        val checkedItems = packages.map { it in currentSet }.toBooleanArray()
+        val checkedItems = BooleanArray(packages.size) { i -> packages[i] in currentSet }
 
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(ctx)
             .setTitle("Запускать виджет вместе с:")
-            .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
+            .setMultiChoiceItems(labels, checkedItems, android.content.DialogInterface.OnMultiChoiceClickListener { _, which, isChecked ->
                 if (isChecked) currentSet.add(packages[which]) else currentSet.remove(packages[which])
-            }
-                                  .setPositiveButton("Сохранить", android.content.DialogInterface.OnClickListener { _, _ ->
+            })
+            .setPositiveButton("Сохранить", android.content.DialogInterface.OnClickListener { _, _ ->
                 prefs.edit().putStringSet("NAV_PACKAGES", currentSet).apply()
-                Toast.makeText(this, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
             })
             .setNegativeButton("Отмена", null)
             .show()
     }
-
 }
+
