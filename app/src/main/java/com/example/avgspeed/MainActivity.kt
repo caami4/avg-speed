@@ -807,7 +807,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 Toast.makeText(this, "📌 Ярлык «Waze+» добавляется на экран!", Toast.LENGTH_SHORT).show()
             }
            }
-}
 
     private fun showZoneCalibrateDialog() {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
