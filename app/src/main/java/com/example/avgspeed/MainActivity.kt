@@ -645,7 +645,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setPositiveButton("Готово", null)
             .show()
     }
-    }
+
 private fun createWazePlusShortcut() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val sm = getSystemService(android.content.pm.ShortcutManager::class.java)
@@ -740,13 +740,15 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
             handler.removeCallbacks(timerRunnable)
         }
     }
+    }
 
     override fun onLocationChanged(location: Location) {
         if (isTracking) {
             lastLocation?.let { totalDistance += it.distanceTo(location) }
             lastLocation = location
-        }
-}
+    }
+    }
+        
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(timerRunnable)
