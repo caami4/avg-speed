@@ -215,7 +215,7 @@ class FloatingService : Service() {
                     isTracking = true
                     handler.post(timerRunnable)
                 }
-                Toast.makeText(this, "🇱🇻 Старт: ${entered.directionLabel} (${entered.zone.limit} км/ч)", Toast.LENGTH_LONG).show(); playAlertBeep(),
+                Toast.makeText(this, "🇱🇻 Старт: ${entered.directionLabel} (${entered.zone.limit} км/ч)", Toast.LENGTH_LONG).show(); playAlertBeep()
             }
         } else {
             val distToEnd = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, pass.targetLat, pass.targetLon)
@@ -224,7 +224,7 @@ class FloatingService : Service() {
             if (distToEnd <= 80f) {
                 val hours = (System.currentTimeMillis() - startTime) / 3600000.0
                 val avg = if (hours > 0.0001) (totalDistance / 1000.0) / hours else 0.0
-                Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep(),
+                Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep()
                 savedLimitBeforeZone?.let { speedLimit = it }
                 activePass = null
                 savedLimitBeforeZone = null
