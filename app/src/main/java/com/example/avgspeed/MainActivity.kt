@@ -562,7 +562,7 @@ private fun createWazePlusShortcut() {
                 val info = android.content.pm.ShortcutInfo.Builder(this, "waze_plus_shortcut")
                     .setShortLabel("Waze+")
                     .setLongLabel("Waze + Средняя скорость")
-                    .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_compass))
                     .setIntent(shortcutIntent)
                     .build()
                 sm.requestPinShortcut(info, null)
