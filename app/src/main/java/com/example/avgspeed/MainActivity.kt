@@ -741,7 +741,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     .setPositiveButton("Сохранить") { _, _ ->
                         val name = etName.text.toString().trim().ifEmpty { "Мой участок" }
                         val lim = etLim.text.toString().toIntOrNull() ?: 90
-                        LatviaSpeedZones.addCustomZone(this@MainActivity, name, lim, latA, lonA, loc.latitude, loc.longitude)
+                                        LatviaSpeedZones.addCustomZone(
+                    this@MainActivity,
+                                               SpeedZone("custom_${System.currentTimeMillis()}", name, latA, lonA, loc.latitude, loc.longitude, lim)
+
+                )
+
                         prefs.edit().remove("CAL_LAT_A").remove("CAL_LON_A").apply()
                         Toast.makeText(this@MainActivity, "✅ Участок «$name» сохранён!", Toast.LENGTH_SHORT).show()
                     }
