@@ -432,7 +432,7 @@ class FloatingService : Service() {
                         if (prefs.getBoolean("SOUND_ALL", true)) {
                             if (prefs.getBoolean("SOUND_BEEP", true)) playAlertBeep()
                             if (prefs.getBoolean("SOUND_VOICE", true)) {
-                                val vol = (prefs.getInt("SOUND_VOLUME", 80) / 100f).coerceIn(0f, 1f)
+                                    val vol = (prefs.getInt("SOUND_VOLUME", 80) / 100f).coerceIn(0f, 1f)
                                 val params = android.os.Bundle().apply {
                                     putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, vol)
                                 }
@@ -447,6 +447,7 @@ class FloatingService : Service() {
         } else {
             tvSpeed.setTextColor(Color.WHITE)
             tvHint.text = limText
+            }
      private fun playAlertBeep() {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("SOUND_ALL", true) || !prefs.getBoolean("SOUND_BEEP", true)) return
