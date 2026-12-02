@@ -722,7 +722,7 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
             }
             isTracking = true
             startTime = System.currentTimeMillis()
-            totalDistance = 0f
+                        totalDistance = 0f
             lastLocation = null
             btnToggle.text = "СТОП"
             btnToggle.setBackgroundColor(Color.parseColor("#D50000"))
@@ -740,33 +740,32 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
             handler.removeCallbacks(timerRunnable)
         }
     }
-    }
 
     override fun onLocationChanged(location: Location) {
         if (isTracking) {
             lastLocation?.let { totalDistance += it.distanceTo(location) }
             lastLocation = location
+        }
     }
-    }
-        
+
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(timerRunnable)
-                if (::locationManager.isInitialized) {
+        if (::locationManager.isInitialized) {
             locationManager.removeUpdates(this)
         }
-        }
-        private fun isNavServiceEnabled(): Boolean {
+    }
+
+    private fun isNavServiceEnabled(): Boolean {
         val expected = "$packageName/${NavAccessibilityService::class.java.canonicalName}"
         val enabledServices = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
-           fun MainActivity.showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
-        val ctx: Context = this
-        val pm = ctx.packageManager
+    private fun showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
+        val pm = packageManager
         val installed = pm.getInstalledApplications(0)
-            .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != ctx.packageName }
+            .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != packageName }
             .sortedWith(compareBy({
                 it.packageName !in setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
             }, {
@@ -779,17 +778,18 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
         val currentSet = (prefs.getStringSet("NAV_PACKAGES", defaultSet) ?: defaultSet).toMutableSet()
         val checkedItems = BooleanArray(packages.size) { i -> packages[i] in currentSet }
 
-        AlertDialog.Builder(ctx)
+        AlertDialog.Builder(this)
             .setTitle("Запускать виджет вместе с:")
-            .setMultiChoiceItems(labels, checkedItems, android.content.DialogInterface.OnMultiChoiceClickListener { _, which, isChecked ->
+            .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
                 if (isChecked) currentSet.add(packages[which]) else currentSet.remove(packages[which])
-            })
-            .setPositiveButton("Сохранить", android.content.DialogInterface.OnClickListener { _, _ ->
+            }
+            .setPositiveButton("Сохранить") { _, _ ->
                 prefs.edit().putStringSet("NAV_PACKAGES", currentSet).apply()
-                Toast.makeText(ctx, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
-            })
+                Toast.makeText(this, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
+            }
             .setNegativeButton("Отмена", null)
             .show()
     }
+
 
 
