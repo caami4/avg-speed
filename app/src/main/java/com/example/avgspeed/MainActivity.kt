@@ -62,9 +62,24 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+       override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-                if (intent?.getBooleanExtra("AUTO_START_WIDGET", false) == true) {
+
+        if (intent?.getBooleanExtra("SHORTCUT_WAZE_PLUS", false) == true) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+                val svc = Intent(this, FloatingService::class.java).apply {
+                    putExtra("FROM_NAV_COMBO", true)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            }
+            val wazeIntent = packageManager.getLaunchIntentForPackage("com.waze")
+                ?: packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+            if (wazeIntent != null) startActivity(wazeIntent)
+            finish()
+            return
+        }
+
+        if (intent?.getBooleanExtra("AUTO_START_WIDGET", false) == true) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
                 val svc = Intent(this, FloatingService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
@@ -189,6 +204,26 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         }
 
+        val isLight = prefs.getBoolean("LIGHT_THEME", false)
+        fun makeMainCardBtn(label: String, weight: Float = 1f, rMargin: Int = 0, lMargin: Int = 0): Button {
+            return Button(this).apply {
+                text = label
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (isLight) Color.parseColor("#111827") else Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#1C2128"))
+                    cornerRadius = 20f
+                    setStroke(2, Color.parseColor(if (isLight) "#CBD5E1" else "#30363D"))
+                }
+                setPadding(10, 22, 10, 22)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
+                    rightMargin = rMargin
+                    leftMargin = lMargin
+                }
+            }
+        }
+
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -196,40 +231,19 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = 20 }
         }
-
-        val btnSettings = Button(this).apply {
-            text = "⚙️ НАСТРОЙКИ"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#242424"))
-                cornerRadius = 18f
-                setStroke(2, Color.parseColor("#3D3D3D"))
-            }
-            setPadding(12, 20, 12, 20)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = 8
-            }
+        val btnSettings = makeMainCardBtn("⚙️ НАСТРОЙКИ", 1f, rMargin = 5).apply {
             setOnClickListener { showSettingsDialog(prefs) }
         }
-
-        val btnHistory = Button(this).apply {
-            text = "📊 ИСТОРИЯ"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#242424"))
-                cornerRadius = 18f
-                setStroke(2, Color.parseColor("#3D3D3D"))
-            }
-            setPadding(12, 20, 12, 20)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = 8
-            }
+        val btnQuickZones = makeMainCardBtn("📍 УЧАСТКИ", 1f, rMargin = 5, lMargin = 5).apply {
+            setOnClickListener { showZoneCalibrateDialog() }
+        }
+        val btnHistory = makeMainCardBtn("📊 ИСТОРИЯ", 1f, lMargin = 5).apply {
             setOnClickListener { showHistoryDialog(prefs) }
         }
         bottomRow.addView(btnSettings)
+        bottomRow.addView(btnQuickZones)
         bottomRow.addView(btnHistory)
+
         val btnWazeCombo = Button(this).apply {
             text = "🚗 ЗАПУСТИТЬ WAZE + ВИДЖЕТ"
             textSize = 14f
@@ -262,28 +276,46 @@ class MainActivity : AppCompatActivity(), LocationListener {
             btnWazeCombo, btnOverlay, btnCloseOverlay, bottomRow
         ).forEach { layout.addView(it) }
 
-        styleMainScreen(layout, tvAvgSpeed, tvStatus, limitRow, tolRow, prefs.getFloat("UI_SCALE", 1.0f))
+        styleMainScreen(layout, tvAvgSpeed, tvStatus, tvLimitLabel, limitRow, tolRow, isLight, prefs.getFloat("UI_SCALE", 1.0f))
 
         setContentView(rootScroll)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         requestPermissions()
     }
 
-    private fun styleMainScreen(root: LinearLayout, tvSpeed: TextView, tvSt: TextView, lRow: LinearLayout, tRow: LinearLayout, scale: Float) {
-        fun cardBg(hex: String) = android.graphics.drawable.GradientDrawable().apply {
-            setColor(Color.parseColor(hex))
+    private fun styleMainScreen(
+        root: LinearLayout,
+        tvSpeed: TextView,
+        tvSt: TextView,
+        tvLim: TextView,
+        lRow: LinearLayout,
+        tRow: LinearLayout,
+        isLight: Boolean,
+        scale: Float
+    ) {
+        val bgColor = if (isLight) "#F1F5F9" else "#0D1117"
+        val cardColor = if (isLight) "#FFFFFF" else "#161B22"
+        val strokeColor = if (isLight) "#CBD5E1" else "#2A3441"
+        val textMain = if (isLight) "#111827" else "#FFFFFF"
+
+        fun cardBg() = GradientDrawable().apply {
+            setColor(Color.parseColor(cardColor))
             cornerRadius = 24f
-            setStroke(2, Color.parseColor("#2A3441"))
+            setStroke(2, Color.parseColor(strokeColor))
         }
-        root.setBackgroundColor(Color.parseColor("#0D1117"))
-        tvSpeed.background = cardBg("#161B22")
+        root.setBackgroundColor(Color.parseColor(bgColor))
+        (root.parent as? ScrollView)?.setBackgroundColor(Color.parseColor(bgColor))
+        tvSpeed.background = cardBg()
         tvSpeed.setPadding(24, 24, 24, 12)
-        lRow.background = cardBg("#161B22")
+        tvSt.setTextColor(Color.parseColor(if (isLight) "#475569" else "#9CA3AF"))
+        tvLim.setTextColor(Color.parseColor(textMain))
+        lRow.background = cardBg()
         lRow.setPadding(12, 12, 12, 12)
-        tRow.background = cardBg("#161B22")
+        tRow.background = cardBg()
         tRow.setPadding(12, 12, 12, 12)
         applyTextScale(root, scale)
     }
+
 
     private fun applyTextScale(v: View, scale: Float) {
         if (v is TextView) {
@@ -303,36 +335,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setPadding(40, 24, 40, 16)
         }
 
-        val curScale = prefs.getFloat("UI_SCALE", 1.0f)
-        val tvFontLabel = TextView(this).apply {
-            text = "Размер текста меню: ${(curScale * 100).toInt()}%"
-            textSize = 14f
-            setPadding(0, 0, 0, 6)
-        }
-        val seekFont = SeekBar(this).apply {
-            max = 70
-            progress = ((curScale - 0.8f) * 100).toInt().coerceIn(0, 70)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val newScale = 0.8f + (p / 100f)
-                    tvFontLabel.text = "Размер текста меню: ${(newScale * 100).toInt()}%"
-                    if (fromUser) {
-                        prefs.edit().putFloat("UI_SCALE", newScale).apply()
-                        applyTextScale(box, newScale)
-                        (window.decorView.findViewById<View>(android.R.id.content) as? android.view.ViewGroup)?.let {
-                            applyTextScale(it, newScale)
-                        }
-                    }
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
-            })
-        }
-
         val radioGroup = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 0)
+            setPadding(0, 6, 0, 0)
         }
         val rbCircle = RadioButton(this).apply { id = View.generateViewId(); text = "Круглый   "; textSize = 14f }
         val rbSquare = RadioButton(this).apply { id = View.generateViewId(); text = "Квадратный"; textSize = 14f }
@@ -419,9 +425,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 notifyWidgetUpdate()
             }
         }
-
         val swAutoReset = Switch(this).apply {
-            text = "⏱ Авто-сброс (стоянка > 3 мин)"
+            text = "⏱️ Авто-сброс (стоянка > 3 мин)"
             textSize = 13f
             isChecked = prefs.getBoolean("AUTO_RESET", true)
             setPadding(0, 12, 0, 8)
@@ -430,62 +435,54 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 notifyWidgetUpdate()
             }
         }
-        val swAutoNav = Switch(this).apply {
-            text = "🚗 Автозапуск с навигатором"
-            textSize = 13f
-            isChecked = prefs.getBoolean("AUTO_LAUNCH_NAV", false)
-            setPadding(0, 12, 0, 8)
-            setOnCheckedChangeListener { _, isChecked ->
-                prefs.edit().putBoolean("AUTO_LAUNCH_NAV", isChecked).apply()
-                if (isChecked && !isNavServiceEnabled()) {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Нужно разрешение")
-                        .setMessage("Чтобы виджет сам запускался при открытии Waze или Карт, включите «Средняя скорость» в разделе «Специальные возможности».")
-                        .setPositiveButton("Открыть настройки") { _, _ ->
-                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        }
-                        .setNegativeButton("Позже", null)
-                        .show()
-                }
-            }
-        }
         val swLatviaZones = Switch(this).apply {
             text = "🇱🇻 Участки Латвии (автостарт/финиш)"
             textSize = 13f
             isChecked = prefs.getBoolean("AUTO_ZONES_LV", true)
-            setPadding(0, 12, 0, 8)
+            setPadding(0, 12, 0, 14)
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("AUTO_ZONES_LV", isChecked).apply()
                 notifyWidgetUpdate()
             }
         }
 
-        val btnSelectNavApps = Button(this).apply {
-            text = "📱 Выбрать приложения (Waze, Карты...)"
-            textSize = 13f
-            setOnClickListener { showNavAppsPickerDialog(prefs) }
+
+                val isLight = prefs.getBoolean("LIGHT_THEME", false)
+        fun makeMenuCard(title: String, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                text = title
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setTextColor(if (isLight) Color.parseColor("#111827") else Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#1C2128"))
+                    cornerRadius = 20f
+                    setStroke(2, Color.parseColor(if (isLight) "#CBD5E1" else "#30363D"))
+                }
+                setPadding(28, 24, 28, 24)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 14 }
+                setOnClickListener { onClick() }
+            }
         }
-        val btnZones = Button(this).apply {
-            text = "📍 Мои участки и калибровка (Точка А / Б)"
-            textSize = 13f
-            setOnClickListener { showZoneCalibrateDialog() }
+
+        val btnAudio = makeMenuCard("🔊  НАСТРОЙКИ ЗВУКА И СИГНАЛА") {
+            showAudioSettingsDialog(prefs)
         }
-        val btnAudio = Button(this).apply {
-            text = "🔊 Настройки звука и выбор сигнала"
-            textSize = 13f
-            setOnClickListener { showAudioSettingsDialog(prefs) }
+        val btnAppearance = makeMenuCard("🎨  ВНЕШНИЙ ВИД И РАЗМЕР ТЕКСТА") {
+            showAppearanceDialog(prefs)
         }
-        val btnShortcut = Button(this).apply {
-            text = "📌 Создать ярлык «Waze+» на экране"
-            textSize = 13f
-            setOnClickListener { createWazePlusShortcut() }
+        val btnShortcut = makeMenuCard("📌  СОЗДАТЬ ЯРЛЫК «WAZE+»") {
+            createWazePlusShortcut()
         }
 
         listOf(
-            tvFontLabel, seekFont,
             radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
-            customRow, swYellow, swAutoReset, swAutoNav, swLatviaZones,
-            btnSelectNavApps, btnZones, btnAudio, btnShortcut
+            customRow, swYellow, swAutoReset, swLatviaZones,
+            btnAudio, btnAppearance, btnShortcut
         ).forEach { box.addView(it) }
 
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
@@ -498,20 +495,73 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .show()
     }
 
+    private fun showAppearanceDialog(prefs: android.content.SharedPreferences) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 24, 40, 20)
+        }
 
-    private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
-        val raw = prefs.getString("HISTORY_LIST", "") ?: ""
-        val msg = if (raw.isEmpty()) "История пока пуста.\nПроедьте участок и нажмите «Стоп» на виджете." else raw
+        val tvTheme = TextView(this).apply {
+            text = "Тема оформления приложения:"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, 8)
+        }
+        val rgTheme = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            setPadding(0, 0, 0, 18)
+        }
+        val rbDark = RadioButton(this).apply { id = View.generateViewId(); text = "🌙 Тёмная   "; textSize = 14f }
+        val rbLight = RadioButton(this).apply { id = View.generateViewId(); text = "☀️ Светлая"; textSize = 14f }
+        rgTheme.addView(rbDark)
+        rgTheme.addView(rbLight)
+        val isLightNow = prefs.getBoolean("LIGHT_THEME", false)
+        if (isLightNow) rbLight.isChecked = true else rbDark.isChecked = true
+
+        val curScale = prefs.getFloat("UI_SCALE", 1.0f)
+        val tvFontLabel = TextView(this).apply {
+            text = "Размер текста меню: ${(curScale * 100).toInt()}%"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 6, 0, 6)
+        }
+        val seekFont = SeekBar(this).apply {
+            max = 70
+            progress = ((curScale - 0.8f) * 100).toInt().coerceIn(0, 70)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val newScale = 0.8f + (p / 100f)
+                    tvFontLabel.text = "Размер текста меню: ${(newScale * 100).toInt()}%"
+                    if (fromUser) {
+                        prefs.edit().putFloat("UI_SCALE", newScale).apply()
+                        applyTextScale(box, newScale)
+                        (window.decorView.findViewById<View>(android.R.id.content) as? android.view.ViewGroup)?.let {
+                            applyTextScale(it, newScale)
+                        }
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        listOf(tvTheme, rgTheme, tvFontLabel, seekFont).forEach { box.addView(it) }
+        applyTextScale(box, curScale)
+
         AlertDialog.Builder(this)
-            .setTitle("📊 История замеров")
-            .setMessage(msg)
-            .setPositiveButton("Закрыть", null)
-            .setNeutralButton("Очистить") { _, _ ->
-                prefs.edit().remove("HISTORY_LIST").apply()
-                Toast.makeText(this, "История очищена", Toast.LENGTH_SHORT).show()
+            .setTitle("🎨 Внешний вид и шрифт")
+            .setView(box)
+            .setPositiveButton("Применить") { _, _ ->
+                val wantLight = (rgTheme.checkedRadioButtonId == rbLight.id)
+                if (wantLight != isLightNow) {
+                    prefs.edit().putBoolean("LIGHT_THEME", wantLight).apply()
+                    recreate()
+                }
             }
+            .setNegativeButton("Отмена", null)
             .show()
     }
+}
 
     private fun applyNewLimit(lim: Int, tol: Int, prefs: android.content.SharedPreferences, label: TextView) {
         speedLimit = lim
@@ -624,51 +674,122 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .show()
     }
 
-    private fun showAudioSettingsDialog(prefs: android.content.SharedPreferences) {
+        private fun showAudioSettingsDialog(prefs: android.content.SharedPreferences) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 20, 40, 15)
         }
-        val rgTone = RadioGroup(this)
+
+        val swAll = Switch(this).apply {
+            text = "🔊 Звук и подсказки (общий)"
+            textSize = 14f
+            isChecked = prefs.getBoolean("SOUND_ALL", true)
+            setOnCheckedChangeListener { _, isChecked -> prefs.edit().putBoolean("SOUND_ALL", isChecked).apply() }
+        }
+        val tvMaster = TextView(this).apply {
+            text = "Общая громкость: ${prefs.getInt("SOUND_VOLUME", 80)}%"
+            textSize = 13f
+            setPadding(0, 10, 0, 2)
+        }
+        val sbMaster = SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("SOUND_VOLUME", 80)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    tvMaster.text = "Общая громкость: $p%"
+                    if (fromUser) prefs.edit().putInt("SOUND_VOLUME", p).apply()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        val swVoice = Switch(this).apply {
+            text = "🗣️ Голосовые предупреждения"
+            textSize = 14f
+            setPadding(0, 14, 0, 0)
+            isChecked = prefs.getBoolean("SOUND_VOICE", true)
+            setOnCheckedChangeListener { _, isChecked -> prefs.edit().putBoolean("SOUND_VOICE", isChecked).apply() }
+        }
+        val tvVoice = TextView(this).apply {
+            text = "Громкость голоса: ${prefs.getInt("VOICE_VOLUME", 100)}%"
+            textSize = 13f
+            setPadding(0, 8, 0, 2)
+        }
+        val sbVoice = SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("VOICE_VOLUME", 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    tvVoice.text = "Громкость голоса: $p%"
+                    if (fromUser) prefs.edit().putInt("VOICE_VOLUME", p).apply()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        val swBeep = Switch(this).apply {
+            text = "🔔 Звуковой сигнал (бипер)"
+            textSize = 14f
+            setPadding(0, 14, 0, 0)
+            isChecked = prefs.getBoolean("SOUND_BEEP", true)
+            setOnCheckedChangeListener { _, isChecked -> prefs.edit().putBoolean("SOUND_BEEP", isChecked).apply() }
+        }
+        val tvBeep = TextView(this).apply {
+            text = "Громкость бипера: ${prefs.getInt("BEEP_VOLUME", 100)}%"
+            textSize = 13f
+            setPadding(0, 8, 0, 2)
+        }
+        val sbBeep = SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("BEEP_VOLUME", 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    tvBeep.text = "Громкость бипера: $p%"
+                    if (fromUser) prefs.edit().putInt("BEEP_VOLUME", p).apply()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        val rgTone = RadioGroup(this).apply { setPadding(0, 10, 0, 0) }
         val tones = listOf(
-            "🔔 Мягкий двойной сигнал",
-            "🚨 Тревожный гудок",
-            "📡 Короткий радарный пик",
-            "🎵 Высокий колокольчик",
-            "🗣️ Только голос (без писка)"
+            "🔔 Мягкий двойной сигнал" to android.media.ToneGenerator.TONE_PROP_BEEP2,
+            "🚨 Тревожный гудок" to android.media.ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK,
+            "📡 Короткий радарный пик" to android.media.ToneGenerator.TONE_PROP_BEEP,
+            "🎵 Высокий колокольчик" to android.media.ToneGenerator.TONE_PROP_ACK
         )
-        val curTone = prefs.getInt("ALERT_TONE", 0)
-        tones.forEachIndexed { idx, label ->
+        val curTone = prefs.getInt("SOUND_TONE", android.media.ToneGenerator.TONE_PROP_BEEP2)
+        tones.forEach { (label, code) ->
             val rb = RadioButton(this).apply {
                 id = View.generateViewId()
                 text = label
-                textSize = 14f
-                isChecked = (idx == curTone)
+                textSize = 13f
+                isChecked = (code == curTone)
                 setOnClickListener {
-                    prefs.edit().putInt("ALERT_TONE", idx).apply()
-                    if (idx < 4) {
-                        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 95)
-                        val toneType = when (idx) {
-                            1 -> android.media.ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK
-                            2 -> android.media.ToneGenerator.TONE_PROP_BEEP
-                            3 -> android.media.ToneGenerator.TONE_PROP_ACK
-                            else -> android.media.ToneGenerator.TONE_PROP_BEEP2
-                        }
-                        tg.startTone(toneType, 350)
-                    }
+                    prefs.edit().putInt("SOUND_TONE", code).apply()
+                    val m = prefs.getInt("SOUND_VOLUME", 80) / 100f
+                    val b = prefs.getInt("BEEP_VOLUME", 100)
+                    val v = (m * b).toInt().coerceIn(5, 100)
+                    android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, v).startTone(code, 300)
                 }
             }
             rgTone.addView(rb)
         }
-        box.addView(rgTone)
+
+        listOf(swAll, tvMaster, sbMaster, swVoice, tvVoice, sbVoice, swBeep, tvBeep, sbBeep, rgTone).forEach { box.addView(it) }
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
 
+        val scroll = ScrollView(this).apply { addView(box) }
         AlertDialog.Builder(this)
             .setTitle("🔊 Настройки звука и сигнала")
-            .setView(box)
+            .setView(scroll)
             .setPositiveButton("Готово", null)
             .show()
     }
+
 
     private fun createWazePlusShortcut() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
