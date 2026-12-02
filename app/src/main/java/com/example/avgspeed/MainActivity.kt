@@ -808,19 +808,17 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
            }
 
-    private fun showZoneCalibrateDialog() {
+        private fun showZoneCalibrateDialog() {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         val hasA = prefs.contains("CAL_LAT_A")
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(36, 20, 36, 12)
-        }
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(36, 20, 36, 12)
 
-        val tvStatus = TextView(this).apply {
-            text = if (hasA) "✅ Точка А записана! Проедьте вторую рамку → «Точка Б»." else "1. Под первой рамкой → «Точка А».\n2. Под второй рамкой → «Точка Б»."
-            textSize = 13f
-            setPadding(0, 0, 0, 12)
-        }
+        val tvStatus = TextView(this)
+        tvStatus.text = if (hasA) "✅ Точка А записана! Проедьте вторую рамку → «Точка Б»." else "1. Под первой рамкой → «Точка А».\n2. Под второй рамкой → «Точка Б»."
+        tvStatus.textSize = 13f
+        tvStatus.setPadding(0, 0, 0, 12)
 
         fun getGpsNow(): Location? {
             if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
@@ -828,92 +826,98 @@ class MainActivity : AppCompatActivity(), LocationListener {
             return lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
         }
 
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnA = Button(this).apply {
-            text = "📍 Точка А"
-            setOnClickListener {
-                val loc = getGpsNow()
-                if (loc == null) {
-                    Toast.makeText(this@MainActivity, "Нет GPS сигнала, включите виджет на 2 сек", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
+        val btnRow = LinearLayout(this)
+        btnRow.orientation = LinearLayout.HORIZONTAL
+
+        val btnA = Button(this)
+        btnA.text = "📍 Точка А"
+        btnA.setOnClickListener {
+            val loc = getGpsNow()
+            if (loc == null) {
+                Toast.makeText(this, "Нет GPS сигнала, включите виджет на 2 сек", Toast.LENGTH_SHORT).show()
+            } else {
                 prefs.edit().putFloat("CAL_LAT_A", loc.latitude.toFloat()).putFloat("CAL_LON_A", loc.longitude.toFloat()).apply()
                 tvStatus.text = "✅ Точка А записана! Теперь под второй рамкой нажмите «Точка Б»."
-                Toast.makeText(this@MainActivity, "Точка А сохранена!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Точка А сохранена!", Toast.LENGTH_SHORT).show()
             }
         }
 
-        val btnB = Button(this).apply {
-            text = "🏁 Точка Б"
-            setOnClickListener {
-                if (!prefs.contains("CAL_LAT_A")) {
-                    Toast.makeText(this@MainActivity, "Сначала нажмите «Точка А» под первой рамкой!", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                val loc = getGpsNow() ?: return@setOnClickListener
-                val latA = prefs.getFloat("CAL_LAT_A", 0f).toDouble()
-                val lonA = prefs.getFloat("CAL_LON_A", 0f).toDouble()
-                val distKm = LatviaSpeedZones.distanceMeters(latA, lonA, loc.latitude, loc.longitude) / 1000.0
-
-                val saveBox = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(40, 16, 40, 8)
-                }
-                val etName = EditText(this@MainActivity).apply { hint = "Название (напр. Кекава - Иецава)" }
-                val etLim = EditText(this@MainActivity).apply {
-                    hint = "Лимит км/ч (напр. 90)"
-                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                }
-                saveBox.addView(TextView(this@MainActivity).apply { text = "Длина участка: ${String.format(java.util.Locale.US, "%.2f", distKm)} км" })
-                saveBox.addView(etName)
-                saveBox.addView(etLim)
-
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Сохранить участок")
-                    .setView(saveBox)
-                    .setPositiveButton("Сохранить") { _, _ ->
-                        val name = etName.text.toString().ifBlank { "Мой участок" }
-                        val lim = etLim.text.toString().toIntOrNull() ?: 90
-                        LatviaSpeedZones.addCustomZone(
-                            this@MainActivity,
-                            SpeedZone("custom_${System.currentTimeMillis()}", name, latA, lonA, loc.latitude, loc.longitude, lim)
-                        )
-                        prefs.edit().remove("CAL_LAT_A").remove("CAL_LON_A").apply()
-                        Toast.makeText(this@MainActivity, "✅ Участок «$name» сохранён!", Toast.LENGTH_SHORT).show()
-                    }
-                    .setNegativeButton("Отмена", null)
-                    .show()
+        val btnB = Button(this)
+        btnB.text = "🏁 Точка Б"
+        btnB.setOnClickListener {
+            if (!prefs.contains("CAL_LAT_A")) {
+                Toast.makeText(this, "Сначала нажмите «Точка А» под первой рамкой!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
-        
+            val loc = getGpsNow() ?: return@setOnClickListener
+            val latA = prefs.getFloat("CAL_LAT_A", 0f).toDouble()
+            val lonA = prefs.getFloat("CAL_LON_A", 0f).toDouble()
+            val distKm = LatviaSpeedZones.distanceMeters(latA, lonA, loc.latitude, loc.longitude) / 1000.0
+
+            val saveBox = LinearLayout(this)
+            saveBox.orientation = LinearLayout.VERTICAL
+            saveBox.setPadding(40, 16, 40, 8)
+
+            val tvLen = TextView(this)
+            tvLen.text = "Длина участка: ${String.format(java.util.Locale.US, "%.2f", distKm)} км"
+            val etName = EditText(this)
+            etName.hint = "Название (напр. Кекава - Иецава)"
+            val etLim = EditText(this)
+            etLim.hint = "Лимит км/ч (напр. 90)"
+            etLim.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+
+            saveBox.addView(tvLen)
+            saveBox.addView(etName)
+            saveBox.addView(etLim)
+
+            AlertDialog.Builder(this)
+                .setTitle("Сохранить участок")
+                .setView(saveBox)
+                .setPositiveButton("Сохранить") { _, _ ->
+                    val name = etName.text.toString().ifBlank { "Мой участок" }
+                    val lim = etLim.text.toString().toIntOrNull() ?: 90
+                    LatviaSpeedZones.addCustomZone(
+                        this,
+                        SpeedZone("custom_${System.currentTimeMillis()}", name, latA, lonA, loc.latitude, loc.longitude, lim)
+                    )
+                    prefs.edit().remove("CAL_LAT_A").remove("CAL_LON_A").apply()
+                    Toast.makeText(this, "✅ Участок «$name» сохранён!", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Отмена", null)
+                .show()
+        }
 
         btnRow.addView(btnA, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         btnRow.addView(btnB, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        val backupRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 8) }
-        val btnCopy = Button(this).apply {
-            text = "📋 Копировать"
-            textSize = 12f
-            setOnClickListener {
-                val json = prefs.getString("CUSTOM_ZONES_JSON", "[]") ?: "[]"
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("AvgSpeedZones", json))
-                Toast.makeText(this@MainActivity, "📋 Участки скопированы в буфер!", Toast.LENGTH_SHORT).show()
+        val backupRow = LinearLayout(this)
+        backupRow.orientation = LinearLayout.HORIZONTAL
+        backupRow.setPadding(0, 8, 0, 8)
+
+        val btnCopy = Button(this)
+        btnCopy.text = "📋 Копировать"
+        btnCopy.textSize = 12f
+        btnCopy.setOnClickListener {
+            val json = prefs.getString("CUSTOM_ZONES_JSON", "[]") ?: "[]"
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("AvgSpeedZones", json))
+            Toast.makeText(this, "📋 Участки скопированы в буфер!", Toast.LENGTH_SHORT).show()
+        }
+
+        val btnPaste = Button(this)
+        btnPaste.text = "📥 Вставить"
+        btnPaste.textSize = 12f
+        btnPaste.setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val clip = cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: ""
+            if (clip.startsWith("[")) {
+                prefs.edit().putString("CUSTOM_ZONES_JSON", clip).apply()
+                Toast.makeText(this, "✅ Участки импортированы!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "В буфере нет списка участков", Toast.LENGTH_SHORT).show()
             }
         }
-        val btnPaste = Button(this).apply {
-            text = "📥 Вставить"
-            textSize = 12f
-            setOnClickListener {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                val clip = cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: ""
-                if (clip.startsWith("[")) {
-                    prefs.edit().putString("CUSTOM_ZONES_JSON", clip).apply()
-                    Toast.makeText(this@MainActivity, "✅ Участки импортированы!", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this@MainActivity, "В буфере нет списка участков", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
+
         backupRow.addView(btnCopy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         backupRow.addView(btnPaste, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -923,22 +927,29 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         val zones = LatviaSpeedZones.getCustomZones(this)
         if (zones.isEmpty()) {
-            box.addView(TextView(this).apply { text = "Сохранённых участков пока нет."; setPadding(0, 12, 0, 0) })
+            val tvEmpty = TextView(this)
+            tvEmpty.text = "Сохранённых участков пока нет."
+            tvEmpty.setPadding(0, 12, 0, 0)
+            box.addView(tvEmpty)
         } else {
             zones.forEachIndexed { idx, z ->
                 val lenKm = LatviaSpeedZones.distanceMeters(z.latA, z.lonA, z.latB, z.lonB) / 1000.0
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 8, 0, 8) }
-                val tvInfo = TextView(this).apply {
-                    text = "${idx + 1}. ${z.name} (${z.limit} км/ч • ${String.format(java.util.Locale.US, "%.2f", lenKm)} км)"
-                    textSize = 13f
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(0, 8, 0, 8)
+
+                val tvInfo = TextView(this)
+                tvInfo.text = "${idx + 1}. ${z.name} (${z.limit} км/ч • ${String.format(java.util.Locale.US, "%.2f", lenKm)} км)"
+                tvInfo.textSize = 13f
+
+                val btnDel = Button(this)
+                btnDel.text = "🗑️"
+                btnDel.setOnClickListener {
+                    LatviaSpeedZones.deleteCustomZone(this, z.id)
+                    Toast.makeText(this, "Удалено", Toast.LENGTH_SHORT).show()
                 }
-                val btnDel = Button(this).apply {
-                    text = "🗑️"
-                    setOnClickListener {
-                        LatviaSpeedZones.deleteCustomZone(this@MainActivity, z.id)
-                        Toast.makeText(this@MainActivity, "Удалено", Toast.LENGTH_SHORT).show()
-                    }
-                }
+
                 row.addView(tvInfo, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(btnDel)
                 box.addView(row)
@@ -947,7 +958,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
 
-        val scroll = ScrollView(this).apply { addView(box) }
+        val scroll = ScrollView(this)
+        scroll.addView(box)
         AlertDialog.Builder(this)
             .setTitle("📍 Мои участки и калибровка")
             .setView(scroll)
