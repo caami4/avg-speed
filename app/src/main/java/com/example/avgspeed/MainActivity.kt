@@ -687,7 +687,7 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
         prefs.edit().putInt("LIMIT", speedLimit).putInt("TOLERANCE", speedTolerance).apply()
         notifyWidgetUpdate()
     }
-
+}
     private fun notifyWidgetUpdate() {
         if (FloatingService.isRunning) {
             val intent = Intent(this, FloatingService::class.java)
