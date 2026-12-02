@@ -7,13 +7,23 @@ android {
     namespace 'com.example.avgspeed'
     compileSdk 34
 
+    signingConfigs {
+        debug {
+            storeFile file('release.jks')
+            storePassword 'avgspeedpass'
+            keyAlias 'avgspeed'
+            keyPassword 'avgspeedpass'
+        }
+    }
+
     defaultConfig {
         applicationId "com.example.avgspeed"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
     }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
