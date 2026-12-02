@@ -753,7 +753,7 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
                 if (::locationManager.isInitialized) {
             locationManager.removeUpdates(this)
         }
-    }
+    
         private fun isNavServiceEnabled(): Boolean {
         val expected = "$packageName/${NavAccessibilityService::class.java.canonicalName}"
         val enabledServices = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
