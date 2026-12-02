@@ -679,7 +679,7 @@ private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
             }
             .show()
     }
-
+}
     private fun applyNewLimit(lim: Int, tol: Int, prefs: android.content.SharedPreferences, label: TextView) {
         speedLimit = lim
         speedTolerance = tol
