@@ -582,7 +582,6 @@ class FloatingService : Service() {
             .build()
         startForeground(1, notification)
     }
-    }
      override fun onDestroy() {
         super.onDestroy()
         isRunning = false
