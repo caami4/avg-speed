@@ -163,18 +163,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
         addMenuBtn("📍 Мои участки и калибровка", "#37474F") { showZoneCalibrateDialog() }
         addMenuBtn("📌 Ярлык «Waze+» на рабочий стол", "#1565C0") { createWazePlusShortcut() }
 
-        val btnAcc = addMenuBtn(
-            if (isNavServiceEnabled()) "✅ Автозапуск с навигатором: ВКЛ" else "⚙️ Включить автозапуск с навигатором",
+                val btnAcc = addMenuBtn(
+            if (isNavServiceEnabled()) "✅ Автозапуск с навигатором: ВКЛ" else "🔴 Включить автозапуск с навигатором",
             if (isNavServiceEnabled()) "#2E7D32" else "#455A64"
         ) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
-        addMenuBtn("📜 История поездок", "#37474F") { showHistoryDialog() }
-        addMenuBtn("🖥️ Спидометр на весь экран", "#4E342E") {
-            layoutMainMenu.visibility = View.GONE
-            layoutFullScreen.visibility = View.VISIBLE
-        }
 
         menuScroll.addView(layoutMainMenu)
         root.addView(menuScroll)
