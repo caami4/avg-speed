@@ -561,7 +561,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setNegativeButton("Отмена", null)
             .show()
     }
-}
+
 
     private fun applyNewLimit(lim: Int, tol: Int, prefs: android.content.SharedPreferences, label: TextView) {
         speedLimit = lim
