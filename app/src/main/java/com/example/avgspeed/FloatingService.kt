@@ -101,10 +101,11 @@ class FloatingService : Service() {
                 val elapsedMs = if (hasFirstFix) now - startTime else 0L
                 val totalSec = (elapsedMs / 1000).toInt()
                 val timeStr = String.format(Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
-                val distKm = String.format(Locale.US, "%.2f", totalDistance / 1000f)
-                tvSubInfo.text = "$currentSpeedKmh км/ч • $distKm км\n$timeStr"
+                            val distKm = String.format(Locale.US, "%.2f", totalDistance / 1000f)
+            val totalZoneKm = activePass?.let { "/${String.format(Locale.US, "%.1f", it.zone.lengthKm())}" } ?: ""
+            tvSubInfo.text = "$currentSpeedKmh км/ч • $distKm$totalZoneKm км\n$timeStr"
 
-                if (hasFirstFix) {
+ if (hasFirstFix) {
                     val elapsedHours = elapsedMs / 3600000.0
                     if (elapsedHours > 0.0001) {
                         val avgSpeed = (totalDistance / 1000.0) / elapsedHours
