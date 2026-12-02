@@ -593,4 +593,4 @@ class FloatingService : Service() {
             windowManager.removeView(rootContainer)
         }
     }
-  
+  }
