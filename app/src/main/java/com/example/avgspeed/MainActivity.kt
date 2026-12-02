@@ -519,35 +519,39 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .show()
     }
 
-    private fun showZoneCalibrateDialog() {
+      private fun showZoneCalibrateDialog() {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         val hasA = prefs.contains("CAL_LAT_A")
         val info = if (hasA) "✅ Точка А записана! Проедьте вторую рамку и нажмите «Записать точку Б»." else "Подъедьте к первой рамке радара и нажмите «Записать точку А»."
+        fun getGpsNow(): android.location.Location? {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+            val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+            return lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+        }
         AlertDialog.Builder(this)
             .setTitle("📍 Калибровка радара по GPS")
             .setMessage(info)
             .setPositiveButton("Записать точку А") { _, _ ->
-                val loc = lastLocation
+                val loc = getGpsNow()
                 if (loc != null) {
                     prefs.edit().putFloat("CAL_LAT_A", loc.latitude.toFloat()).putFloat("CAL_LON_A", loc.longitude.toFloat()).apply()
                     Toast.makeText(this, "📍 Точка А сохранена!", Toast.LENGTH_SHORT).show()
                 } else Toast.makeText(this, "Нет сигнала GPS. Включите замер на секунду.", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("Записать точку Б") { _, _ ->
-                val loc = lastLocation
+                val loc = getGpsNow()
                 if (loc != null && prefs.contains("CAL_LAT_A")) {
                     val latA = prefs.getFloat("CAL_LAT_A", 0f).toDouble()
                     val lonA = prefs.getFloat("CAL_LON_A", 0f).toDouble()
-                    LatviaSpeedZones.addCustomZone(this, SpeedZone("USER_${System.currentTimeMillis()}", "Мой участок LV", latA, lonA, loc.latitude, loc.longitude, speedLimit))
+                    LatviaSpeedZones.addCustomZone(this, SpeedZone("USER_${System.currentTimeMillis()}", "Мой участок LV", latA, lonA, loc.latitude, loc.longitude, prefs.getInt("SPEED_LIMIT", 90)))
                     prefs.edit().remove("CAL_LAT_A").remove("CAL_LON_A").apply()
                     Toast.makeText(this, "🏁 Участок сохранён (работает туда и обратно)!", Toast.LENGTH_LONG).show()
                 } else Toast.makeText(this, "Сначала запишите точку А и дождитесь GPS.", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Закрыть", null)
             .show()
-    }
-
-    private fun createWazePlusShortcut() {
+     }
+private fun createWazePlusShortcut() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val sm = getSystemService(android.content.pm.ShortcutManager::class.java)
             if (sm != null && sm.isRequestPinShortcutSupported) {
