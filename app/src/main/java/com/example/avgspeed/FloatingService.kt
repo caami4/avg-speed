@@ -448,6 +448,7 @@ class FloatingService : Service() {
             tvSpeed.setTextColor(Color.WHITE)
             tvHint.text = limText
             }
+        }
      private fun playAlertBeep() {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("SOUND_ALL", true) || !prefs.getBoolean("SOUND_BEEP", true)) return
