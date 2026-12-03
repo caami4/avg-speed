@@ -17,12 +17,6 @@ class NavAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var wasInSelectedNavigator = false
     private var hidePending = false
-    private var lastHandledStopTimestamp = 0L
-
-    private data class ForegroundSnapshot(
-        val packageName: String?,
-        val selectedNavigatorWasStopped: Boolean
-    )
 
     private val foregroundCheckRunnable = object : Runnable {
         override fun run() {
@@ -30,10 +24,8 @@ class NavAccessibilityService : AccessibilityService() {
             if (prefs.getBoolean("AUTO_NAV_WIDGET", false)) {
                 val defaults = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
                 val selected = prefs.getStringSet("NAV_PACKAGES", defaults)?.toSet() ?: defaults
-                val snapshot = getForegroundSnapshot(selected)
-                snapshot?.let {
-                    handleForegroundPackage(it.packageName, it.selectedNavigatorWasStopped)
-                }
+                val foreground = getForegroundPackageFromUsageStats()
+                if (foreground != null) handleForegroundPackage(foreground, selected)
             }
             handler.postDelayed(this, 500L)
         }
@@ -55,74 +47,45 @@ class NavAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val type = event.eventType
-        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
 
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("AUTO_NAV_WIDGET", false)) return
         val defaults = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
         val selected = prefs.getStringSet("NAV_PACKAGES", defaults)?.toSet() ?: defaults
 
-        // UsageStats is the primary source; accessibility events are a fallback.
-        val snapshot = getForegroundSnapshot(selected)
-        val foreground = snapshot?.packageName
+        val foreground = getForegroundPackageFromUsageStats()
             ?: event.packageName?.toString()
             ?: rootInActiveWindow?.packageName?.toString()
             ?: return
-        handleForegroundPackage(foreground, snapshot?.selectedNavigatorWasStopped ?: false)
+        handleForegroundPackage(foreground, selected)
     }
 
-    private fun getForegroundSnapshot(selected: Set<String>): ForegroundSnapshot? {
+    private fun getForegroundPackageFromUsageStats(): String? {
         if (!hasUsageAccess()) return null
         val usageStats = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return null
-
         val now = System.currentTimeMillis()
         val events = usageStats.queryEvents(now - 60_000L, now) ?: return null
         val event = UsageEvents.Event()
-        var latestForegroundPackage: String? = null
-        var latestForegroundTime = 0L
-        var latestSelectedResumeTime = 0L
-        var latestSelectedStopTime = 0L
+        var latestPackage: String? = null
+        var latestTimestamp = 0L
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            val pkg = event.packageName ?: continue
-            val timestamp = event.timeStamp
-
-            val isResume = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val isForegroundEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
             } else {
                 @Suppress("DEPRECATION")
                 event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
             }
-
-            if (isResume && timestamp >= latestForegroundTime) {
-                latestForegroundTime = timestamp
-                latestForegroundPackage = pkg
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pkg in selected) {
-                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED &&
-                    timestamp > latestSelectedResumeTime) {
-                    latestSelectedResumeTime = timestamp
-                }
-                if (event.eventType == UsageEvents.Event.ACTIVITY_STOPPED &&
-                    timestamp > latestSelectedStopTime) {
-                    latestSelectedStopTime = timestamp
-                }
+            if (isForegroundEvent && event.timeStamp >= latestTimestamp) {
+                latestTimestamp = event.timeStamp
+                latestPackage = event.packageName
             }
         }
-
-        val stoppedAfterLeaving = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            latestSelectedStopTime > lastHandledStopTimestamp &&
-            latestSelectedStopTime > latestSelectedResumeTime &&
-            latestForegroundPackage?.let { it !in selected } == true
-
-        if (stoppedAfterLeaving) {
-            lastHandledStopTimestamp = latestSelectedStopTime
-        }
-        return ForegroundSnapshot(latestForegroundPackage, stoppedAfterLeaving)
+        return latestPackage
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -144,17 +107,11 @@ class NavAccessibilityService : AccessibilityService() {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    private fun handleForegroundPackage(
-        activePkg: String?,
-        selectedNavigatorWasStopped: Boolean
-    ) {
+    private fun handleForegroundPackage(activePkg: String, selected: Set<String>) {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("AUTO_NAV_WIDGET", false)) return
 
-        val defaults = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
-        val selected = prefs.getStringSet("NAV_PACKAGES", defaults)?.toSet() ?: defaults
-
-        if (activePkg != null && activePkg in selected) {
+        if (activePkg in selected) {
             handler.removeCallbacks(hideWidgetRunnable)
             hidePending = false
 
@@ -166,7 +123,6 @@ class NavAccessibilityService : AccessibilityService() {
             val manuallyClosed = prefs.getBoolean("NAV_WIDGET_MANUALLY_CLOSED", false)
             val overlayAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                 Settings.canDrawOverlays(this)
-
             if (!manuallyClosed && overlayAllowed && !FloatingService.isRunning) {
                 val serviceIntent = Intent(this, FloatingService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -179,18 +135,12 @@ class NavAccessibilityService : AccessibilityService() {
         }
 
         if (!wasInSelectedNavigator) return
-        if (activePkg?.contains("inputmethod") == true) return
+        // Ignore keyboards: they are transient windows, not an app switch.
+        if (activePkg.contains("inputmethod")) return
 
-        // Back/Recents removal may stop the navigator activity. In that case
-        // hide immediately; ordinary app switching keeps the 30-second grace.
-        if (selectedNavigatorWasStopped) {
-            handler.removeCallbacks(hideWidgetRunnable)
-            hidePending = false
-            stopFloatingWidget()
-            wasInSelectedNavigator = false
-            return
-        }
-
+        // ACTIVITY_STOPPED is deliberately NOT treated as a full close:
+        // Android sends it both when an app is backgrounded and when it exits.
+        // Every departure gets the same 30-second grace period.
         if (!hidePending) {
             hidePending = true
             handler.postDelayed(hideWidgetRunnable, 30_000L)
