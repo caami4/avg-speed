@@ -20,6 +20,8 @@ class NavAccessibilityService : AccessibilityService() {
             if (FloatingService.isRunning) {
                 stopService(Intent(this, FloatingService::class.java))
             }
+            // End this navigation session. The next navigator event will clear
+            // the manual-close lock and can start a fresh FloatingService.
             wasInSelectedNavigator = false
         }
         hidePending = false
@@ -32,8 +34,6 @@ class NavAccessibilityService : AccessibilityService() {
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
 
-        // Prefer the package that generated the event. The active root window can
-        // temporarily belong to an overlay or another window.
         val activePkg = event.packageName?.toString()
             ?: rootInActiveWindow?.packageName?.toString()
             ?: return
@@ -48,7 +48,6 @@ class NavAccessibilityService : AccessibilityService() {
             handler.removeCallbacks(hideWidgetRunnable)
             hidePending = false
 
-            // Clear the manual-close lock only when a new navigation session begins.
             if (!wasInSelectedNavigator) {
                 prefs.edit().putBoolean("NAV_WIDGET_MANUALLY_CLOSED", false).apply()
             }
@@ -71,14 +70,14 @@ class NavAccessibilityService : AccessibilityService() {
 
         if (!wasInSelectedNavigator) return
 
-        // Every non-navigator foreground transition, including the Home screen,
-        // is treated as a temporary switch. Keep the bubble for 30 seconds.
-        // Returning to any selected navigator cancels this pending hide above.
-        if (activePkg == "com.android.systemui" || activePkg.contains("inputmethod")) {
-            return
-        }
+        // Ignore keyboard windows: they do not mean the user left navigation.
+        // Do NOT ignore System UI: Home/Recents transitions are how Android and
+        // MIUI often report leaving or closing the navigator. Ignoring them left
+        // wasInSelectedNavigator=true forever and blocked the next auto-start.
+        if (activePkg.contains("inputmethod")) return
 
-        // Schedule only once. Repeated events must not restart the 30-second timer.
+        // Start one 30-second grace period for any non-navigator foreground
+        // transition. Returning to a selected navigator cancels it above.
         if (!hidePending) {
             hidePending = true
             handler.postDelayed(hideWidgetRunnable, 30_000L)
@@ -88,11 +87,13 @@ class NavAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         handler.removeCallbacks(hideWidgetRunnable)
         hidePending = false
+        wasInSelectedNavigator = false
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(hideWidgetRunnable)
         hidePending = false
+        wasInSelectedNavigator = false
         super.onDestroy()
     }
 }
