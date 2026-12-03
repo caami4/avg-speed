@@ -145,12 +145,37 @@ object LatviaSpeedZones {
         return res[0]
     }
 
+    private fun distanceToRouteMeters(lat: Double, lon: Double, points: List<GeoPoint>): Float {
+        if (points.size < 2) return Float.MAX_VALUE
+        val metersPerLat = 111320.0
+        val metersPerLon = 111320.0 * kotlin.math.cos(Math.toRadians(lat))
+        var best = Double.MAX_VALUE
+        for (i in 1 until points.size) {
+            val a = points[i - 1]
+            val b = points[i]
+            val ax = (a.lon - lon) * metersPerLon
+            val ay = (a.lat - lat) * metersPerLat
+            val bx = (b.lon - lon) * metersPerLon
+            val by = (b.lat - lat) * metersPerLat
+            val dx = bx - ax
+            val dy = by - ay
+            val denom = dx * dx + dy * dy
+            val t = if (denom <= 0.001) 0.0 else ((-ax * dx - ay * dy) / denom).coerceIn(0.0, 1.0)
+            val px = ax + t * dx
+            val py = ay + t * dy
+            best = minOf(best, kotlin.math.sqrt(px * px + py * py))
+        }
+        return best.toFloat()
+    }
+
     fun checkGateEntry(ctx: Context, lat: Double, lon: Double, radiusMeters: Float = 130f): ActiveZonePass? {
         for (z in getAllZones(ctx)) {
-            if (distanceMeters(lat, lon, z.latA, z.lonA) <= radiusMeters) {
+            val hasRoute = z.routePoints.size >= 2
+            val onRecordedRoad = !hasRoute || distanceToRouteMeters(lat, lon, z.routePoints) <= 45f
+            if (onRecordedRoad && distanceMeters(lat, lon, z.latA, z.lonA) <= radiusMeters) {
                 return ActiveZonePass(z, z.latB, z.lonB, "${z.name} (→)")
             }
-            if (distanceMeters(lat, lon, z.latB, z.lonB) <= radiusMeters) {
+            if (onRecordedRoad && distanceMeters(lat, lon, z.latB, z.lonB) <= radiusMeters) {
                 return ActiveZonePass(z, z.latA, z.lonA, "${z.name} (←)")
             }
         }
