@@ -338,6 +338,16 @@ class FloatingService : Service() {
                         }
                         return true
                     }
+                    MotionEvent.ACTION_CANCEL -> {
+                        handler.removeCallbacks(longPressRunnable)
+                        if (isMoved) {
+                            prefs.edit()
+                                .putInt("WIDGET_X", windowParams.x)
+                                .putInt("WIDGET_Y", windowParams.y)
+                                .apply()
+                        }
+                        return true
+                    }
                     MotionEvent.ACTION_UP -> {
                         handler.removeCallbacks(longPressRunnable)
                         if (isLongClosed) return true
@@ -539,7 +549,18 @@ class FloatingService : Service() {
             .build()
         startForeground(1, notification)
     }
+     // Save the last overlay coordinates before the service is torn down.
+     // A synchronous write prevents the last position from being lost on stop.
+     private fun saveWidgetPositionSynchronously() {
+         if (!::windowParams.isInitialized) return
+         getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+             .putInt("WIDGET_X", windowParams.x)
+             .putInt("WIDGET_Y", windowParams.y)
+             .commit()
+     }
+
      override fun onDestroy() {
+        saveWidgetPositionSynchronously()
         super.onDestroy()
         isRunning = false
         handler.removeCallbacks(longPressRunnable)
