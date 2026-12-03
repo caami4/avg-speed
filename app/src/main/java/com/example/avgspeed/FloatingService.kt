@@ -101,7 +101,7 @@ class FloatingService : Service() {
             val distanceInfo = activePass?.let {
                 val totalKm = it.zone.lengthKm()
                 val remainingKm = (totalKm - totalDistance / 1000f).coerceAtLeast(0f)
-                "${String.format(Locale.US, "%.1f", totalDistance / 1000f)} пройдено / ${String.format(Locale.US, "%.1f", remainingKm)} осталось"
+                "${String.format(Locale.US, "%.1f", totalDistance / 1000f)} / ${String.format(Locale.US, "%.1f", remainingKm)} км (пр./ост.)"
             } ?: "$distKm км"
             tvSubInfo.text = "$currentSpeedKmh км/ч • $distanceInfo\n$timeStr"
 
@@ -159,7 +159,7 @@ class FloatingService : Service() {
         if (!useLatviaZones) return
         val pass = activePass
         if (pass == null) {
-                       val entered = LatviaSpeedZones.checkGateEntry(this, loc.latitude, loc.longitude, 221f)
+                       val entered = LatviaSpeedZones.checkGateEntry(this, loc.latitude, loc.longitude, 80f)
  if (entered != null) {
                 activePass = entered
                 minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
