@@ -33,7 +33,7 @@ class NavAccessibilityService : AccessibilityService() {
 
     private val hideWidgetRunnable = Runnable {
         if (hidePending && wasInSelectedNavigator) {
-            stopFloatingWidget()
+            hideFloatingWidget()
             wasInSelectedNavigator = false
         }
         hidePending = false
@@ -123,12 +123,18 @@ class NavAccessibilityService : AccessibilityService() {
             val manuallyClosed = prefs.getBoolean("NAV_WIDGET_MANUALLY_CLOSED", false)
             val overlayAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                 Settings.canDrawOverlays(this)
-            if (!manuallyClosed && overlayAllowed && !FloatingService.isRunning) {
-                val serviceIntent = Intent(this, FloatingService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(serviceIntent)
+            if (!manuallyClosed && overlayAllowed) {
+                if (FloatingService.isRunning) {
+                    startService(Intent(this, FloatingService::class.java).apply {
+                        action = "SHOW_WIDGET"
+                    })
                 } else {
-                    startService(serviceIntent)
+                    val serviceIntent = Intent(this, FloatingService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(serviceIntent)
+                    } else {
+                        startService(serviceIntent)
+                    }
                 }
             }
             return
@@ -138,17 +144,21 @@ class NavAccessibilityService : AccessibilityService() {
         // Ignore keyboards: they are transient windows, not an app switch.
         if (activePkg.contains("inputmethod")) return
 
-        // Restore the previous behavior: hide the widget immediately
-        // whenever the selected navigator is no longer in the foreground.
         handler.removeCallbacks(hideWidgetRunnable)
-        hidePending = false
-        stopFloatingWidget()
-        wasInSelectedNavigator = false
+        hidePending = true
+        val delaySeconds = prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)
+        if (delaySeconds == 0) {
+            hideWidgetRunnable.run()
+        } else {
+            handler.postDelayed(hideWidgetRunnable, delaySeconds * 1000L)
+        }
     }
 
-    private fun stopFloatingWidget() {
+    private fun hideFloatingWidget() {
         if (FloatingService.isRunning) {
-            stopService(Intent(this, FloatingService::class.java))
+            startService(Intent(this, FloatingService::class.java).apply {
+                action = "HIDE_WIDGET"
+            })
         }
     }
 
