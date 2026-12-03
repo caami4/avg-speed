@@ -101,7 +101,7 @@ class FloatingService : Service() {
             val distanceInfo = activePass?.let {
                 val totalKm = it.zone.lengthKm()
                 val remainingKm = (totalKm - totalDistance / 1000f).coerceAtLeast(0f)
-                "${String.format(Locale.US, "%.1f", totalDistance / 1000f)} / ${String.format(Locale.US, "%.1f", remainingKm)} км"
+                "${String.format(Locale.US, "%.1f", totalDistance / 1000f)} пройдено / ${String.format(Locale.US, "%.1f", remainingKm)} осталось"
             } ?: "$distKm км"
             tvSubInfo.text = "$currentSpeedKmh км/ч • $distanceInfo\n$timeStr"
 
@@ -120,7 +120,7 @@ class FloatingService : Service() {
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            if (!isTracking && !useLatviaZones) return
+            if (!isTracking && !useLatviaZones && !isRecordingZoneTrack) return
             for (location in result.locations) {
                 if (location.accuracy > 45f) continue
                 if (location.hasSpeed()) {
@@ -181,6 +181,7 @@ class FloatingService : Service() {
                 Toast.makeText(this, "🇱🇻 Старт: ${entered.directionLabel} (${entered.zone.limit} км/ч)", Toast.LENGTH_LONG).show(); playAlertBeep()
             }
         } else {
+            if (!LatviaSpeedZones.isLocationOnRecordedRoute(pass.zone, loc.latitude, loc.longitude)) return
             val distToEnd = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, pass.targetLat, pass.targetLon)
             if (distToEnd < minDistToTarget) minDistToTarget = distToEnd
 
