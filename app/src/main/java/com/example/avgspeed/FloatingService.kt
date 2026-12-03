@@ -71,6 +71,9 @@ class FloatingService : Service() {
     private var lastMoveTime = 0L
     private var lastVoiceTime = 0L
     private var isRecordingZoneTrack = false
+    private var zonePassDistance = 0f
+    private var zonePassStartTime = 0L
+    private var zoneLastLocation: Location? = null
 
     private var lastTapTime = 0L
     private var isLongClosed = false
@@ -100,8 +103,8 @@ class FloatingService : Service() {
                             val distKm = String.format(Locale.US, "%.2f", totalDistance / 1000f)
             val distanceInfo = activePass?.let {
                 val totalKm = it.zone.lengthKm()
-                val remainingKm = (totalKm - totalDistance / 1000f).coerceAtLeast(0f)
-                "${String.format(Locale.US, "%.1f", totalDistance / 1000f)} / ${String.format(Locale.US, "%.1f", remainingKm)} км (пр./ост.)"
+                val remainingKm = (totalKm - zonePassDistance / 1000f).coerceAtLeast(0f)
+                "${String.format(Locale.US, "%.1f", zonePassDistance / 1000f)} / ${String.format(Locale.US, "%.1f", remainingKm)} км (пр./ост.)"
             } ?: "$distKm км"
             tvSubInfo.text = "$currentSpeedKmh км/ч • $distanceInfo\n$timeStr"
 
@@ -150,6 +153,13 @@ class FloatingService : Service() {
                     }
                 }
                 if (isRecordingZoneTrack) appendZoneTrackPoint(location)
+                if (activePass != null) {
+                    zoneLastLocation?.let { previous ->
+                        val zoneStep = previous.distanceTo(location)
+                        if (zoneStep >= 1f && zoneStep <= 100f) zonePassDistance += zoneStep
+                    }
+                    zoneLastLocation = location
+                }
                 handleLatviaZones(location)
             }
         }
@@ -162,6 +172,9 @@ class FloatingService : Service() {
                        val entered = LatviaSpeedZones.checkGateEntry(this, loc.latitude, loc.longitude, 80f)
  if (entered != null) {
                 activePass = entered
+                zonePassDistance = 0f
+                zonePassStartTime = System.currentTimeMillis()
+                zoneLastLocation = loc
                 minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
                 if (!isTracking) {
                     savedLimitBeforeZone = speedLimit
@@ -186,10 +199,11 @@ class FloatingService : Service() {
             if (distToEnd < minDistToTarget) minDistToTarget = distToEnd
 
             if (distToEnd <= 80f) {
-                val hours = (System.currentTimeMillis() - startTime) / 3600000.0
-                val avg = if (hours > 0.0001) (totalDistance / 1000.0) / hours else 0.0
+                val hours = (System.currentTimeMillis() - zonePassStartTime) / 3600000.0
+                val avg = if (hours > 0.0001) (zonePassDistance / 1000.0) / hours else 0.0
                 Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep()
                 activePass = null
+                zoneLastLocation = null
                 minDistToTarget = Float.MAX_VALUE
                 if (trackingMode == "AUTO_ZONE") {
                     savedLimitBeforeZone?.let { speedLimit = it }
@@ -202,6 +216,7 @@ class FloatingService : Service() {
             } else if (distToEnd - minDistToTarget > 250f) {
                 savedLimitBeforeZone?.let { speedLimit = it }
                 activePass = null
+                zoneLastLocation = null
                 savedLimitBeforeZone = null
                 minDistToTarget = Float.MAX_VALUE
             }
