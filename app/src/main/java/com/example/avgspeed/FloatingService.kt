@@ -100,13 +100,21 @@ class FloatingService : Service() {
                 val elapsedMs = if (hasFirstFix) now - startTime else 0L
                 val totalSec = (elapsedMs / 1000).toInt()
                 val timeStr = String.format(Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
-                            val distKm = String.format(Locale.US, "%.2f", totalDistance / 1000f)
-            val distanceInfo = activePass?.let {
-                val totalKm = it.zone.lengthKm()
-                val remainingKm = (totalKm - zonePassDistance / 1000f).coerceAtLeast(0f)
-                "${String.format(Locale.US, "%.1f", zonePassDistance / 1000f)} / ${String.format(Locale.US, "%.1f", remainingKm)} км (пр./ост.)"
-            } ?: "$distKm км"
-            tvSubInfo.text = "$currentSpeedKmh км/ч • $distanceInfo\n$timeStr"
+                            val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+            val infoLines = mutableListOf<String>()
+            if (prefs.getBoolean("WIDGET_SHOW_CURRENT", true)) infoLines.add("$currentSpeedKmh км/ч")
+            if (prefs.getBoolean("WIDGET_SHOW_DISTANCE", true)) {
+                infoLines.add(String.format(Locale.US, "%.2f км", totalDistance / 1000f))
+            }
+            if (prefs.getBoolean("WIDGET_SHOW_REMAINING", false) && activePass != null) {
+                val remainingKm = (activePass!!.zone.lengthKm() - zonePassDistance / 1000f).coerceAtLeast(0f)
+                infoLines.add("Ост. ${String.format(Locale.US, "%.1f", remainingKm)} км")
+            }
+            if (prefs.getBoolean("WIDGET_SHOW_TIME", true)) infoLines.add(timeStr)
+            if (prefs.getBoolean("WIDGET_SHOW_ROUTE", false) && activePass != null) {
+                infoLines.add(activePass!!.zone.name)
+            }
+            tvSubInfo.text = infoLines.chunked(3).joinToString("\\n") { it.joinToString(" • ") }
 
  if (hasFirstFix) {
                     val elapsedHours = elapsedMs / 3600000.0
@@ -621,8 +629,23 @@ class FloatingService : Service() {
         val scale = widgetSizeDp / 110f
         contentLayout.setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
         tvSpeed.textSize = 46f * scale
-        tvSubInfo.textSize = 11.5f * scale
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val infoCount = listOf(
+            "WIDGET_SHOW_CURRENT" to true,
+            "WIDGET_SHOW_DISTANCE" to true,
+            "WIDGET_SHOW_REMAINING" to false,
+            "WIDGET_SHOW_TIME" to true,
+            "WIDGET_SHOW_ROUTE" to false
+        ).count { (key, defaultValue) -> prefs.getBoolean(key, defaultValue) }
+        val autoText = prefs.getBoolean("WIDGET_AUTO_TEXT_SIZE", true)
+        val infoTextSize = if (!autoText) 11.5f else when {
+            infoCount <= 2 -> 14f
+            infoCount <= 4 -> 12f
+            else -> 10.5f
+        }
+        tvSubInfo.textSize = infoTextSize * scale
         tvHint.textSize = 10.5f * scale
+        tvHint.visibility = if (prefs.getBoolean("WIDGET_SHOW_LIMIT", true)) View.VISIBLE else View.GONE
 
         val xSize = (16 * density * scale).toInt().coerceAtLeast((18 * density).toInt())
         val xMargin = (if (isCircle) 8 * density * scale else 4 * density * scale).toInt()
