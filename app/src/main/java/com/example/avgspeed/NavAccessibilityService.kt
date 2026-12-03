@@ -3,7 +3,6 @@ package com.example.avgspeed
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -72,29 +71,14 @@ class NavAccessibilityService : AccessibilityService() {
 
         if (!wasInSelectedNavigator) return
 
-        // Going to the Home screen is treated as leaving the navigator completely.
-        // This also covers the usual result of dismissing the navigator from Recents.
-        val homePackage = packageManager.resolveActivity(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            PackageManager.MATCH_DEFAULT_ONLY
-        )?.activityInfo?.packageName
-
-        if (activePkg == homePackage) {
-            handler.removeCallbacks(hideWidgetRunnable)
-            hidePending = false
-            wasInSelectedNavigator = false
-            stopService(Intent(this, FloatingService::class.java))
-            return
-        }
-
-        // System UI and keyboards produce transient window events; don't treat them
-        // as a new foreground app and, importantly, don't restart the 60-second timer.
+        // Every non-navigator foreground transition, including the Home screen,
+        // is treated as a temporary switch. Keep the bubble for 60 seconds.
+        // Returning to any selected navigator cancels this pending hide above.
         if (activePkg == "com.android.systemui" || activePkg.contains("inputmethod")) {
             return
         }
 
-        // Schedule only once. Repeated events from the same foreground app must not
-        // keep pushing the hide time another 60 seconds into the future.
+        // Schedule only once. Repeated events must not restart the 60-second timer.
         if (!hidePending) {
             hidePending = true
             handler.postDelayed(hideWidgetRunnable, 60_000L)
