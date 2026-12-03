@@ -989,64 +989,43 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 Toast.makeText(this, "Разрешите точную геолокацию и повторите", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            val recent = try { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) } catch (_: Exception) { null }
-                ?: try { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { null }
-            if (recent == null || System.currentTimeMillis() - recent.time > 20000L || recent.accuracy > 35f) {
-                Toast.makeText(this, "Пока нет точной свежей GPS-позиции. Подождите GPS-сигнал.", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            zoneTrackPoints.clear()
-            zoneTrackPoints.add(GeoPoint(recent.latitude, recent.longitude))
-            isZoneTrackRecording = true
-            persistZoneTrackPoints()
-            try {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 3f, this)
-            } catch (e: Exception) {
-                isZoneTrackRecording = false
-                prefs.edit().putBoolean("ZONE_TRACK_RECORDING", false).apply()
-                Toast.makeText(this, "Не удалось запустить GPS: ${e.message}", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            tvStatus.text = "🔴 Запись идёт. GPS-точек: 1. В конце участка нажмите большую синюю кнопку."
-            Toast.makeText(this, "Старт участка записан", Toast.LENGTH_SHORT).show()
+            val serviceIntent = Intent(this, FloatingService::class.java).apply { action = "ZONE_TRACK_START" }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent) else startService(serviceIntent)
+            tvStatus.text = "🔴 Запись GPS-трека идёт в фоновом сервисе. Можно открыть навигатор. В конце участка нажмите «ТОЧКА Б — ФИНИШ»."
+            Toast.makeText(this, "Запись участка началась", Toast.LENGTH_SHORT).show()
         }
 
         btnB.setOnClickListener {
-            if (!isZoneTrackRecording || zoneTrackPoints.size < 2) {
-                Toast.makeText(this, "Сначала запишите точку А и проедьте участок с GPS-трекингом.", Toast.LENGTH_LONG).show()
+            val stopIntent = Intent(this, FloatingService::class.java).apply { action = "ZONE_TRACK_STOP" }
+            if (FloatingService.isRunning) startService(stopIntent)
+            val arr = try {
+                org.json.JSONArray(prefs.getString("ZONE_TRACK_POINTS", "[]") ?: "[]")
+            } catch (_: Exception) { org.json.JSONArray() }
+            val points = mutableListOf<GeoPoint>()
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONObject(i) ?: continue
+                points.add(GeoPoint(p.optDouble("lat"), p.optDouble("lon")))
+            }
+            if (points.size < 2) {
+                Toast.makeText(this, "Пока записано мало GPS-точек. Проверьте, что запись была включена и GPS работал.", Toast.LENGTH_LONG).show()
+                tvStatus.text = "Недостаточно GPS-точек: ${points.size}. Запись можно продолжить."
                 return@setOnClickListener
             }
-            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            val recent = try { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) } catch (_: Exception) { null }
-            if (recent != null && recent.accuracy <= 35f &&
-                System.currentTimeMillis() - recent.time <= 20000L) {
-                val last = zoneTrackPoints.lastOrNull()
-                if (last == null || LatviaSpeedZones.distanceMeters(last.lat, last.lon, recent.latitude, recent.longitude) >= 3f) {
-                    zoneTrackPoints.add(GeoPoint(recent.latitude, recent.longitude))
-                }
-            }
-            isZoneTrackRecording = false
-            try { locationManager.removeUpdates(this) } catch (_: Exception) {}
-            persistZoneTrackPoints()
-            val points = zoneTrackPoints.toList()
             val first = points.first()
             val last = points.last()
             val lengthMeters = (1 until points.size).sumOf { i ->
                 LatviaSpeedZones.distanceMeters(points[i - 1].lat, points[i - 1].lon, points[i].lat, points[i].lon).toDouble()
             }
             if (lengthMeters < 250.0) {
-                Toast.makeText(this, "Трек слишком короткий (${points.size} точек, ${lengthMeters.toInt()} м). Запись сохранена, но участок не создан.", Toast.LENGTH_LONG).show()
-                tvStatus.text = "Трек короткий. Можно продолжить или повторить запись."
+                Toast.makeText(this, "Трек слишком короткий: ${lengthMeters.toInt()} м. Участок не создан.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-
             val saveBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(40, 16, 40, 8)
             }
             val tvLen = TextView(this).apply {
-                text = "Точек GPS: ${points.size}\nДлина трека: ${String.format(Locale.US, "%.2f", lengthMeters / 1000.0)} км"
+                text = "GPS-точек: ${points.size}\nДлина трека: ${String.format(Locale.US, "%.2f", lengthMeters / 1000.0)} км"
                 textSize = 15f
             }
             val etName = EditText(this).apply { hint = "Название (например, A7 Кекава — Иецава)" }
@@ -1066,19 +1045,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     val limit = (etLim.text.toString().toIntOrNull() ?: 90).coerceIn(30, 130)
                     LatviaSpeedZones.addCustomZone(
                         this,
-                        SpeedZone(
-                            "custom_${System.currentTimeMillis()}", name,
-                            first.lat, first.lon, last.lat, last.lon, limit, points
-                        )
+                        SpeedZone("custom_${System.currentTimeMillis()}", name, first.lat, first.lon, last.lat, last.lon, limit, points)
                     )
-                    zoneTrackPoints.clear()
                     prefs.edit().remove("ZONE_TRACK_POINTS").putBoolean("ZONE_TRACK_RECORDING", false).apply()
-                    tvStatus.text = "✅ Участок «$name» сохранён: ${points.size} GPS-точек, ${String.format(Locale.US, "%.2f", lengthMeters / 1000.0)} км. Обратное направление будет использовать тот же трек в обратном порядке."
+                    tvStatus.text = "✅ Участок «$name» сохранён: ${points.size} точек, ${String.format(Locale.US, "%.2f", lengthMeters / 1000.0)} км. Обратный маршрут будет распознаваться автоматически."
                     Toast.makeText(this, "Участок сохранён в базе", Toast.LENGTH_LONG).show()
                 }
-                .setNegativeButton("Отмена") { _, _ ->
-                    tvStatus.text = "Трек записан и сохранён. Завершите сохранение участка позже."
-                }
+                .setNegativeButton("Отмена", null)
                 .show()
         }
 
