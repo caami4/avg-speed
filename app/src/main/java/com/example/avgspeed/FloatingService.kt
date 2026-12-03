@@ -169,7 +169,29 @@ class FloatingService : Service() {
         if (!useLatviaZones) return
         val pass = activePass
         if (pass == null) {
-                       val entered = LatviaSpeedZones.checkGateEntry(this, loc.latitude, loc.longitude, 80f)
+            // Suppress a just-finished zone until the car moves away from the finish point.
+            // This prevents GPS jitter from immediately starting the same zone again,
+            // while still allowing a genuine U-turn and reverse pass.
+            val completedZone = recentlyCompletedZone
+            val completedAt = recentlyCompletedAt
+            val ignoredZoneId = if (completedZone != null && completedAt != null) {
+                val movedAway = completedAt.distanceTo(loc) >= 25f
+                val cooldownPassed = System.currentTimeMillis() - recentlyCompletedAtTime >= 8000L
+                val stillOnRoad = LatviaSpeedZones.isLocationOnRecordedRoute(
+                    completedZone, loc.latitude, loc.longitude
+                )
+                if (movedAway && cooldownPassed && stillOnRoad) {
+                    recentlyCompletedZone = null
+                    recentlyCompletedAt = null
+                    recentlyCompletedAtTime = 0L
+                    null
+                } else {
+                    completedZone.id
+                }
+            } else null
+            val entered = LatviaSpeedZones.checkGateEntry(
+                this, loc.latitude, loc.longitude, 80f, ignoredZoneId
+            )
  if (entered != null) {
                 activePass = entered
                 zonePassDistance = 0f
@@ -202,6 +224,9 @@ class FloatingService : Service() {
                 val hours = (System.currentTimeMillis() - zonePassStartTime) / 3600000.0
                 val avg = if (hours > 0.0001) (zonePassDistance / 1000.0) / hours else 0.0
                 Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep()
+                recentlyCompletedZone = pass.zone
+                recentlyCompletedAt = Location(loc)
+                recentlyCompletedAtTime = System.currentTimeMillis()
                 activePass = null
                 zoneLastLocation = null
                 minDistToTarget = Float.MAX_VALUE
@@ -229,6 +254,9 @@ class FloatingService : Service() {
     private var activePass: ActiveZonePass? = null
     private var savedLimitBeforeZone: Int? = null
     private var minDistToTarget = Float.MAX_VALUE
+    private var recentlyCompletedZone: SpeedZone? = null
+    private var recentlyCompletedAt: Location? = null
+    private var recentlyCompletedAtTime = 0L
 
     private fun appendZoneTrackPoint(location: Location) {
         if (location.accuracy > 35f) return
