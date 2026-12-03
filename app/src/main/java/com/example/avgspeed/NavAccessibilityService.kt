@@ -117,7 +117,7 @@ class NavAccessibilityService : AccessibilityService() {
         val destroyedAfterLeaving = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             latestSelectedDestroyTime > lastHandledDestroyTimestamp &&
             latestSelectedDestroyTime > latestSelectedResumeTime &&
-            latestForegroundPackage !in selected
+            latestForegroundPackage?.let { it !in selected } == true
 
         if (destroyedAfterLeaving) {
             lastHandledDestroyTimestamp = latestSelectedDestroyTime
