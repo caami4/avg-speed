@@ -30,6 +30,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Locale
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 
