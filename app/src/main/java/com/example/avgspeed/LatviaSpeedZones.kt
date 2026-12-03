@@ -172,11 +172,11 @@ object LatviaSpeedZones {
         return zone.routePoints.size < 2 || distanceToRouteMeters(lat, lon, zone.routePoints) <= corridorMeters
     }
 
-    fun checkGateEntry(ctx: Context, lat: Double, lon: Double, radiusMeters: Float = 130f): ActiveZonePass? {
+    fun checkGateEntry(ctx: Context, lat: Double, lon: Double, radiusMeters: Float = 130f, ignoredZoneId: String? = null): ActiveZonePass? {
         for (z in getAllZones(ctx)) {
             // Automatic activation requires a recorded road polyline. Endpoint-only legacy
             // entries are intentionally excluded to avoid triggering on parallel roads.
-            if (z.routePoints.size < 2) continue
+            if (z.routePoints.size < 2 || z.id == ignoredZoneId) continue
             val onRecordedRoad = distanceToRouteMeters(lat, lon, z.routePoints) <= 45f
             if (onRecordedRoad && distanceMeters(lat, lon, z.latA, z.lonA) <= radiusMeters) {
                 return ActiveZonePass(z, z.latB, z.lonB, "${z.name} (→)")
