@@ -503,12 +503,32 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val btnShortcut = makeMenuCard("📌  СОЗДАТЬ ЯРЛЫК «WAZE+»") {
             createWazePlusShortcut()
         }
+        val btnAbout = makeMenuCard("ℹ️  О ПРИЛОЖЕНИИ") {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            val versionName = info.versionName ?: "неизвестно"
+            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("ℹ️ AvgSpeed LV")
+                .setMessage("Версия: $versionName\\nНомер сборки: $versionCode")
+                .setPositiveButton("Закрыть", null)
+                .show()
+        }
 
         listOf(
             radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
             customRow, swYellow, swAutoReset, swLatviaZones,
             swAutoNavWidget, btnChooseNavApps,
-            btnAudio, btnAppearance, btnShortcut
+            btnAudio, btnAppearance, btnShortcut, btnAbout
         ).forEach { box.addView(it) }
 
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
