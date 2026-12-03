@@ -447,7 +447,29 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
 
-                val isLight = prefs.getBoolean("LIGHT_THEME", false)
+        val swAutoNavWidget = Switch(this).apply {
+            text = "🚗 Автозапуск кружка с навигатором"
+            textSize = 13f
+            isChecked = prefs.getBoolean("AUTO_NAV_WIDGET", false)
+            setPadding(0, 12, 0, 6)
+            setOnCheckedChangeListener { _, enabled ->
+                prefs.edit().putBoolean("AUTO_NAV_WIDGET", enabled).apply()
+                if (enabled && !isNavServiceEnabled()) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Нужно разрешение Android")
+                        .setMessage("Для автоматического появления кружка включи службу AvgSpeed LV в настройках специальных возможностей. После включения вернись в приложение.")
+                        .setPositiveButton("Открыть настройки") { _, _ ->
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                        .setNegativeButton("Позже", null)
+                        .show()
+                }
+                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+            }
+        }
+        val isLight = prefs.getBoolean("LIGHT_THEME", false)
         fun makeMenuCard(title: String, onClick: () -> Unit): Button {
             return Button(this).apply {
                 text = title
@@ -469,6 +491,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         }
 
+        val btnChooseNavApps = makeMenuCard("📱  ВЫБРАТЬ НАВИГАЦИОННЫЕ ПРИЛОЖЕНИЯ") {
+            showNavAppsPickerDialog(prefs)
+        }
         val btnAudio = makeMenuCard("🔊  НАСТРОЙКИ ЗВУКА И СИГНАЛА") {
             showAudioSettingsDialog(prefs)
         }
@@ -482,6 +507,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         listOf(
             radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
             customRow, swYellow, swAutoReset, swLatviaZones,
+            swAutoNavWidget, btnChooseNavApps,
             btnAudio, btnAppearance, btnShortcut
         ).forEach { box.addView(it) }
 
