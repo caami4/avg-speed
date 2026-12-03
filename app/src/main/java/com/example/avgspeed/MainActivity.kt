@@ -1079,17 +1079,86 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     setPadding(0, 8, 0, 8)
                 }
                 val info = TextView(this).apply {
-                    text = "${index + 1}. ${zone.name} (${zone.routePoints.size} точек • ${String.format(Locale.US, "%.2f", zone.lengthKm())} км • ${zone.limit} км/ч)"
+                    text = "${index + 1}. ${zone.name} ( ${zone.routePoints.size} точек • ${String.format(Locale.US, "%.2f", zone.lengthKm())} км • ${zone.limit} км/ч)"
                     textSize = 13f
+                }
+                val edit = Button(this).apply {
+                    text = "✏️"
+                    setOnClickListener {
+                        val editBox = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(36, 16, 36, 8)
+                        }
+                        fun field(label: String, value: String, numeric: Boolean = false): EditText {
+                            return EditText(this@MainActivity).apply {
+                                hint = label
+                                setText(value)
+                                if (numeric) inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                            }
+                        }
+                        val nameField = field("Название участка", zone.name)
+                        val limitField = field("Лимит скорости, км/ч", zone.limit.toString(), true)
+                        val latAField = field("Широта точки А", zone.latA.toString(), true)
+                        val lonAField = field("Долгота точки А", zone.lonA.toString(), true)
+                        val latBField = field("Широта точки Б", zone.latB.toString(), true)
+                        val lonBField = field("Долгота точки Б", zone.lonB.toString(), true)
+                        editBox.addView(TextView(this@MainActivity).apply {
+                            text = "Трек: ${zone.routePoints.size} GPS-точек • ${String.format(Locale.US, "%.2f", zone.lengthKm())} км. Изменение координат обновит крайние точки трека."
+                            textSize = 13f
+                        })
+                        listOf(nameField, limitField, latAField, lonAField, latBField, lonBField).forEach { editBox.addView(it) }
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("✏️ Редактировать участок")
+                            .setView(ScrollView(this@MainActivity).apply { addView(editBox) })
+                            .setPositiveButton("Сохранить") { _, _ ->
+                                val latA = latAField.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                                val lonA = lonAField.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                                val latB = latBField.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                                val lonB = lonBField.text.toString().trim().replace(',', '.').toDoubleOrNull()
+                                val limit = limitField.text.toString().toIntOrNull()
+                                val name = nameField.text.toString().trim()
+                                if (name.isBlank() || latA == null || lonA == null || latB == null || lonB == null ||
+                                    latA !in -90.0..90.0 || latB !in -90.0..90.0 ||
+                                    lonA !in -180.0..180.0 || lonB !in -180.0..180.0 ||
+                                    limit == null || limit !in 30..130) {
+                                    Toast.makeText(this@MainActivity, "Проверь название, координаты и лимит 30–130 км/ч", Toast.LENGTH_LONG).show()
+                                    return@setPositiveButton
+                                }
+                                val updatedPoints = zone.routePoints.toMutableList()
+                                if (updatedPoints.size >= 2) {
+                                    updatedPoints[0] = GeoPoint(latA, lonA)
+                                    updatedPoints[updatedPoints.lastIndex] = GeoPoint(latB, lonB)
+                                }
+                                val updated = zone.copy(
+                                    name = name, limit = limit,
+                                    latA = latA, lonA = lonA, latB = latB, lonB = lonB,
+                                    routePoints = updatedPoints
+                                )
+                                LatviaSpeedZones.updateCustomZone(this@MainActivity, updated)
+                                info.text = "${index + 1}. ${updated.name} (${updated.routePoints.size} точек • ${String.format(Locale.US, "%.2f", updated.lengthKm())} км • ${updated.limit} км/ч)"
+                                Toast.makeText(this@MainActivity, "Участок обновлён", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Отмена", null)
+                            .show()
+                    }
                 }
                 val delete = Button(this).apply {
                     text = "🗑️"
                     setOnClickListener {
-                        LatviaSpeedZones.deleteCustomZone(this@MainActivity, zone.id)
-                        Toast.makeText(this@MainActivity, "Участок удалён", Toast.LENGTH_SHORT).show()
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Удалить участок?")
+                            .setMessage("«${zone.name}» будет удалён вместе с записанным GPS-треком.")
+                            .setPositiveButton("Удалить") { _, _ ->
+                                LatviaSpeedZones.deleteCustomZone(this@MainActivity, zone.id)
+                                row.visibility = View.GONE
+                                Toast.makeText(this@MainActivity, "Участок удалён", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Отмена", null)
+                            .show()
                     }
                 }
                 row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(edit)
                 row.addView(delete)
                 box.addView(row)
             }
