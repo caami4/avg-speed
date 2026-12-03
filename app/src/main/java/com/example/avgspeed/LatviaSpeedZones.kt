@@ -5,6 +5,8 @@ import android.location.Location
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class GeoPoint(val lat: Double, val lon: Double)
+
 data class SpeedZone(
     val id: String,
     val name: String,
@@ -12,10 +14,19 @@ data class SpeedZone(
     val lonA: Double,
     val latB: Double,
     val lonB: Double,
-    val limit: Int
+    val limit: Int,
+    val routePoints: List<GeoPoint> = emptyList()
 ) {
     fun lengthKm(): Float {
-        return LatviaSpeedZones.distanceMeters(latA, lonA, latB, lonB) / 1000f
+        if (routePoints.size < 2) return LatviaSpeedZones.distanceMeters(latA, lonA, latB, lonB) / 1000f
+        var meters = 0f
+        for (i in 1 until routePoints.size) {
+            meters += LatviaSpeedZones.distanceMeters(
+                routePoints[i - 1].lat, routePoints[i - 1].lon,
+                routePoints[i].lat, routePoints[i].lon
+            )
+        }
+        return meters / 1000f
     }
 }
 
@@ -65,7 +76,18 @@ object LatviaSpeedZones {
                         o.getString("id"), o.getString("name"),
                         o.getDouble("latA"), o.getDouble("lonA"),
                         o.getDouble("latB"), o.getDouble("lonB"),
-                        o.optInt("limit", 90)
+                        o.optInt("limit", 90),
+                        run {
+                            val points = mutableListOf<GeoPoint>()
+                            val route = o.optJSONArray("routePoints")
+                            if (route != null) {
+                                for (j in 0 until route.length()) {
+                                    val p = route.getJSONObject(j)
+                                    points.add(GeoPoint(p.getDouble("lat"), p.getDouble("lon")))
+                                }
+                            }
+                            points
+                        }
                     )
                 )
             }
@@ -82,6 +104,11 @@ object LatviaSpeedZones {
                 put("latA", z.latA); put("lonA", z.lonA)
                 put("latB", z.latB); put("lonB", z.lonB)
                 put("limit", z.limit)
+                val route = JSONArray()
+                z.routePoints.forEach { point ->
+                    route.put(JSONObject().put("lat", point.lat).put("lon", point.lon))
+                }
+                put("routePoints", route)
             }
             arr.put(o)
         }
