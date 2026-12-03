@@ -62,6 +62,7 @@ class FloatingService : Service() {
     private var speedBonus = 0
 
     private var isTracking = false
+    private var trackingMode = "NONE" // NONE, MANUAL, AUTO_ZONE
     private var hasFirstFix = false
     private var startTime = 0L
     private var totalDistance = 0f
@@ -97,8 +98,12 @@ class FloatingService : Service() {
                 val totalSec = (elapsedMs / 1000).toInt()
                 val timeStr = String.format(Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
                             val distKm = String.format(Locale.US, "%.2f", totalDistance / 1000f)
-            val totalZoneKm = activePass?.let { "/${String.format(Locale.US, "%.1f", it.zone.lengthKm())}" } ?: ""
-            tvSubInfo.text = "$currentSpeedKmh км/ч • $distKm$totalZoneKm км\n$timeStr"
+            val distanceInfo = activePass?.let {
+                val totalKm = it.zone.lengthKm()
+                val remainingKm = (totalKm - totalDistance / 1000f).coerceAtLeast(0f)
+                "${String.format(Locale.US, "%.1f", totalDistance / 1000f)} / ${String.format(Locale.US, "%.1f", remainingKm)} км"
+            } ?: "$distKm км"
+            tvSubInfo.text = "$currentSpeedKmh км/ч • $distanceInfo\n$timeStr"
 
  if (hasFirstFix) {
                     val elapsedHours = elapsedMs / 3600000.0
@@ -158,16 +163,20 @@ class FloatingService : Service() {
  if (entered != null) {
                 activePass = entered
                 minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
-                savedLimitBeforeZone = speedLimit
-                speedLimit = entered.zone.limit
-                totalDistance = 0f
-                startTime = System.currentTimeMillis()
-                lastMoveTime = startTime
-                lastLocation = loc
-                hasFirstFix = true
                 if (!isTracking) {
+                    savedLimitBeforeZone = speedLimit
+                    speedLimit = entered.zone.limit
+                    totalDistance = 0f
+                    startTime = System.currentTimeMillis()
+                    lastMoveTime = startTime
+                    lastLocation = loc
+                    hasFirstFix = true
                     isTracking = true
+                    trackingMode = "AUTO_ZONE"
                     handler.post(timerRunnable)
+                } else if (trackingMode == "MANUAL") {
+                    // Manual measurement remains authoritative; zone only supplies progress information.
+                    lastLocation = loc
                 }
                 Toast.makeText(this, "🇱🇻 Старт: ${entered.directionLabel} (${entered.zone.limit} км/ч)", Toast.LENGTH_LONG).show(); playAlertBeep()
             }
@@ -179,12 +188,15 @@ class FloatingService : Service() {
                 val hours = (System.currentTimeMillis() - startTime) / 3600000.0
                 val avg = if (hours > 0.0001) (totalDistance / 1000.0) / hours else 0.0
                 Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep()
-                savedLimitBeforeZone?.let { speedLimit = it }
                 activePass = null
-                savedLimitBeforeZone = null
                 minDistToTarget = Float.MAX_VALUE
-                isTracking = false
-                handler.removeCallbacks(timerRunnable)
+                if (trackingMode == "AUTO_ZONE") {
+                    savedLimitBeforeZone?.let { speedLimit = it }
+                    savedLimitBeforeZone = null
+                    isTracking = false
+                    trackingMode = "NONE"
+                    handler.removeCallbacks(timerRunnable)
+                }
                 updateWidgetLayout()
             } else if (distToEnd - minDistToTarget > 250f) {
                 savedLimitBeforeZone?.let { speedLimit = it }
@@ -472,12 +484,21 @@ class FloatingService : Service() {
     }
 
     private fun toggleWidgetTracking() {
+        if (isTracking && trackingMode == "AUTO_ZONE") {
+            trackingMode = "MANUAL"
+            savedLimitBeforeZone?.let { speedLimit = it }
+            savedLimitBeforeZone = null
+            Toast.makeText(this, "Ручной режим: измерение продолжится после участка", Toast.LENGTH_SHORT).show()
+            updateWidgetLayout()
+            return
+        }
         if (!isTracking) {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "Нет разрешения на GPS!", Toast.LENGTH_SHORT).show()
                 return
             }
             isTracking = true
+            trackingMode = "MANUAL"
             hasFirstFix = false
             totalDistance = 0f
             currentSpeedKmh = 0
@@ -519,6 +540,7 @@ class FloatingService : Service() {
             }
         }
         isTracking = false
+        trackingMode = "NONE"
         handler.removeCallbacks(timerRunnable)
                 activePass = null
         savedLimitBeforeZone?.let { speedLimit = it }
@@ -541,8 +563,8 @@ class FloatingService : Service() {
 
         val scale = widgetSizeDp / 110f
         contentLayout.setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
-        tvSpeed.textSize = 40f * scale
-        tvSubInfo.textSize = 13.5f * scale
+        tvSpeed.textSize = 46f * scale
+        tvSubInfo.textSize = 11.5f * scale
         tvHint.textSize = 10.5f * scale
 
         val xSize = (16 * density * scale).toInt().coerceAtLeast((18 * density).toInt())
