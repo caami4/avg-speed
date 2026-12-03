@@ -21,6 +21,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -245,6 +246,23 @@ class MainActivity : AppCompatActivity(), LocationListener {
         bottomRow.addView(btnQuickZones)
         bottomRow.addView(btnHistory)
 
+        val btnRadarRegistry = Button(this).apply {
+            text = "🇱🇻 РАДАРЫ ЛАТВИИ — СПИСОК И ПРОВЕРКА"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#263B53"))
+                cornerRadius = 18f
+            }
+            setPadding(18, 18, 18, 18)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 12 }
+            setOnClickListener { showRadarRegistryDialog() }
+        }
+
         val btnWazeCombo = Button(this).apply {
             text = "🚗 ЗАПУСТИТЬ WAZE + ВИДЖЕТ"
             textSize = 14f
@@ -274,7 +292,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 listOf(
             tvAvgSpeed, tvStatus, btnToggle,
             tvLimitLabel, limitRow, tolRow,
-            btnWazeCombo, btnOverlay, btnCloseOverlay, bottomRow
+            btnWazeCombo, btnOverlay, btnCloseOverlay, bottomRow, btnRadarRegistry
         ).forEach { layout.addView(it) }
 
         styleMainScreen(layout, tvAvgSpeed, tvStatus, tvLimitLabel, limitRow, tolRow, isLight, prefs.getFloat("UI_SCALE", 1.0f))
@@ -561,6 +579,87 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("⚙️ Настройки виджета")
             .setView(scrollSettings)
             .setPositiveButton("Готово", null)
+            .show()
+    }
+
+    private fun showRadarRegistryDialog() {
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val checked = prefs.getStringSet("RADAR_VERIFIED_IDS", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val defaults = LatviaSpeedZones.defaultZones
+        val customs = LatviaSpeedZones.getCustomZones(this)
+        val all = customs + defaults
+        val verifiedCount = all.count { checked.contains(it.id) }
+        val recordedCount = all.count { it.routePoints.size >= 2 }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(36, 20, 36, 16)
+        }
+        val summary = TextView(this).apply {
+            text = "Участки средней скорости\nВ базе: ${all.size} • GPS-трек записан: $recordedCount • Отмечено проверенными: $verifiedCount\n\nГалочку «Проверено мной» ставь только после сверки реального участка и направления. Наличие записи в базе само по себе не означает, что координаты подтверждены."
+            textSize = 14f
+            setPadding(0, 0, 0, 16)
+        }
+        box.addView(summary)
+
+        fun addSection(title: String, zones: List<SpeedZone>, isCustom: Boolean) {
+            box.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 12, 0, 8)
+            })
+            zones.forEach { zone ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, 8, 0, 8)
+                }
+                val routeStatus = if (zone.routePoints.size >= 2) {
+                    "GPS-трек: есть (${zone.routePoints.size} точек)"
+                } else {
+                    "GPS-трек: отсутствует — автостарт пока не готов"
+                }
+                val details = TextView(this).apply {
+                    text = "${zone.name}\n${zone.lengthKm().let { String.format(Locale.US, "%.1f", it) }} км • лимит ${zone.limit} км/ч\n$routeStatus"
+                    textSize = 13f
+                }
+                val check = CheckBox(this).apply {
+                    text = "Проверено мной (координаты и направление)"
+                    textSize = 13f
+                    isChecked = checked.contains(zone.id)
+                    setOnCheckedChangeListener { _, value ->
+                        if (value) checked.add(zone.id) else checked.remove(zone.id)
+                        prefs.edit().putStringSet("RADAR_VERIFIED_IDS", checked.toSet()).apply()
+                    }
+                }
+                row.addView(details)
+                row.addView(check)
+                box.addView(row)
+                val line = View(this).apply {
+                    setBackgroundColor(Color.parseColor("#44515F"))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 1
+                    )
+                }
+                box.addView(line)
+            }
+        }
+
+        addSection("Мои записанные участки", customs, true)
+        addSection("Стандартные участки в приложении", defaults, false)
+        box.addView(TextView(this).apply {
+            text = "Одиночные стационарные радары\nИх список пока не внесён в приложение. Добавим отдельным разделом после сверки официальных координат CSDD/LVC — не будем подставлять приблизительные точки."
+            textSize = 13f
+            setPadding(0, 18, 0, 8)
+        })
+        val scroll = ScrollView(this).apply { addView(box) }
+        AlertDialog.Builder(this)
+            .setTitle("🇱🇻 Реестр радаров и участков")
+            .setView(scroll)
+            .setPositiveButton("Готово", null)
+            .setNeutralButton("Снять все отметки") { _, _ ->
+                prefs.edit().remove("RADAR_VERIFIED_IDS").apply()
+                Toast.makeText(this, "Отметки проверки сброшены", Toast.LENGTH_SHORT).show()
+            }
             .show()
     }
 
