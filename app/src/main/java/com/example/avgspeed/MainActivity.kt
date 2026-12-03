@@ -48,9 +48,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private var lastLocation: Location? = null
     private var speedLimit = 90
     private var speedTolerance = 0
-    private var isZoneTrackRecording = false
-    private val zoneTrackPoints = mutableListOf<GeoPoint>()
-
     private val handler = Handler(Looper.getMainLooper())
     private val timerRunnable = object : Runnable {
         override fun run() {
@@ -285,13 +282,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         setContentView(rootScroll)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         requestPermissions()
-        val zonePrefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        if (zonePrefs.getBoolean("ZONE_TRACK_RECORDING", false) &&
-            ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            isZoneTrackRecording = true
-            restoreZoneTrackPoints(zonePrefs)
-            try { locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 3f, this) } catch (_: Exception) {}
-        }
+
     }
 
     private fun styleMainScreen(
@@ -735,35 +726,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
             lastLocation?.let { totalDistance += it.distanceTo(location) }
             lastLocation = location
         }
-        if (isZoneTrackRecording && location.accuracy <= 35f) {
-            val last = zoneTrackPoints.lastOrNull()
-            if (last == null || LatviaSpeedZones.distanceMeters(last.lat, last.lon, location.latitude, location.longitude) >= 4f) {
-                zoneTrackPoints.add(GeoPoint(location.latitude, location.longitude))
-                persistZoneTrackPoints()
-            }
-        }
-    }
-
-    private fun persistZoneTrackPoints() {
-        val arr = org.json.JSONArray()
-        zoneTrackPoints.forEach { p ->
-            arr.put(org.json.JSONObject().put("lat", p.lat).put("lon", p.lon))
-        }
-        getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
-            .putString("ZONE_TRACK_POINTS", arr.toString())
-            .putBoolean("ZONE_TRACK_RECORDING", isZoneTrackRecording)
-            .apply()
-    }
-
-    private fun restoreZoneTrackPoints(prefs: android.content.SharedPreferences) {
-        zoneTrackPoints.clear()
-        try {
-            val arr = org.json.JSONArray(prefs.getString("ZONE_TRACK_POINTS", "[]") ?: "[]")
-            for (i in 0 until arr.length()) {
-                val p = arr.getJSONObject(i)
-                zoneTrackPoints.add(GeoPoint(p.getDouble("lat"), p.getDouble("lon")))
-            }
-        } catch (_: Exception) {}
     }
 
        override fun onDestroy() {
@@ -946,8 +908,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private fun showZoneCalibrateDialog() {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        restoreZoneTrackPoints(prefs)
-        isZoneTrackRecording = prefs.getBoolean("ZONE_TRACK_RECORDING", false)
+        val savedTrackCount = try {
+            org.json.JSONArray(prefs.getString("ZONE_TRACK_POINTS", "[]") ?: "[]").length()
+        } catch (_: Exception) { 0 }
+        val recordingActive = prefs.getBoolean("ZONE_TRACK_RECORDING", false)
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -956,10 +920,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val tvStatus = TextView(this).apply {
             textSize = 14f
             setPadding(0, 0, 0, 14)
-            text = if (isZoneTrackRecording) {
-                "🔴 Запись трека продолжается. Точек: ${zoneTrackPoints.size}. Для завершения нажмите «ТОЧКА Б — ФИНИШ»."
-            } else if (zoneTrackPoints.isNotEmpty()) {
-                "Есть незавершённая запись из ${zoneTrackPoints.size} GPS-точек. Можно продолжить запись или завершить её."
+            text = if (recordingActive) {
+                "🔴 Запись трека продолжается. Точек: $savedTrackCount. Для завершения нажмите «ТОЧКА Б — ФИНИШ»."
+            } else if (savedTrackCount > 0) {
+                "Есть сохранённая запись из $savedTrackCount GPS-точек. Можно завершить её или начать новую."
             } else {
                 "Запишите участок одним проездом: нажмите старт у первой рамки, затем финиш у второй. GPS-трек сохранится целиком."
             }
