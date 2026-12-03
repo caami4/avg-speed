@@ -72,16 +72,16 @@ class NavAccessibilityService : AccessibilityService() {
         if (!wasInSelectedNavigator) return
 
         // Every non-navigator foreground transition, including the Home screen,
-        // is treated as a temporary switch. Keep the bubble for 60 seconds.
+        // is treated as a temporary switch. Keep the bubble for 30 seconds.
         // Returning to any selected navigator cancels this pending hide above.
         if (activePkg == "com.android.systemui" || activePkg.contains("inputmethod")) {
             return
         }
 
-        // Schedule only once. Repeated events must not restart the 60-second timer.
+        // Schedule only once. Repeated events must not restart the 30-second timer.
         if (!hidePending) {
             hidePending = true
-            handler.postDelayed(hideWidgetRunnable, 45_000L)
+            handler.postDelayed(hideWidgetRunnable, 30_000L)
         }
     }
 
