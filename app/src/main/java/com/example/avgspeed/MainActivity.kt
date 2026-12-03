@@ -204,24 +204,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         }
 
-        val tvNavHideDelay = TextView(this).apply {
-            text = "⏱ Задержка скрытия кружка: ${prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)} сек."
-            textSize = 13f
-            setPadding(0, 2, 0, 2)
-        }
-        val seekNavHideDelay = SeekBar(this).apply {
-            max = 200
-            progress = prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    tvNavHideDelay.text = "⏱ Задержка скрытия кружка: $progress сек."
-                    if (fromUser) prefs.edit().putInt("NAV_WIDGET_HIDE_DELAY_SEC", progress).apply()
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
-            })
-        }
-
         val isLight = prefs.getBoolean("LIGHT_THEME", false)
         fun makeMainCardBtn(label: String, weight: Float = 1f, rMargin: Int = 0, lMargin: Int = 0): Button {
             return Button(this).apply {
@@ -489,6 +471,24 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             }
         }
+        val tvNavHideDelay = TextView(this).apply {
+            text = "⏱ Задержка скрытия кружка: ${prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)} сек."
+            textSize = 13f
+            setPadding(0, 2, 0, 2)
+        }
+        val seekNavHideDelay = SeekBar(this).apply {
+            max = 200
+            progress = prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    tvNavHideDelay.text = "⏱ Задержка скрытия кружка: $progress сек."
+                    if (fromUser) prefs.edit().putInt("NAV_WIDGET_HIDE_DELAY_SEC", progress).apply()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
         val isLight = prefs.getBoolean("LIGHT_THEME", false)
         fun makeMenuCard(title: String, onClick: () -> Unit): Button {
             return Button(this).apply {
