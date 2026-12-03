@@ -989,6 +989,17 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 Toast.makeText(this, "Разрешите точную геолокацию и повторите", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                AlertDialog.Builder(this)
+                    .setTitle("Нужно разрешение")
+                    .setMessage("Для фоновой записи GPS-трека разрешите AvgSpeed LV показываться поверх окон.")
+                    .setPositiveButton("Открыть настройки") { _, _ ->
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+                return@setOnClickListener
+            }
             val serviceIntent = Intent(this, FloatingService::class.java).apply { action = "ZONE_TRACK_START" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent) else startService(serviceIntent)
             tvStatus.text = "🔴 Запись GPS-трека идёт в фоновом сервисе. Можно открыть навигатор. В конце участка нажмите «ТОЧКА Б — ФИНИШ»."
