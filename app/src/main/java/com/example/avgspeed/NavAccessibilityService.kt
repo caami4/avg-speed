@@ -154,7 +154,7 @@ class NavAccessibilityService : AccessibilityService() {
         val defaults = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
         val selected = prefs.getStringSet("NAV_PACKAGES", defaults)?.toSet() ?: defaults
 
-        if (activePkg in selected) {
+        if (activePkg != null && activePkg in selected) {
             handler.removeCallbacks(hideWidgetRunnable)
             hidePending = false
 
