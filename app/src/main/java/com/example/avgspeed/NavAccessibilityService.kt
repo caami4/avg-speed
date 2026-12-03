@@ -17,7 +17,7 @@ class NavAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var wasInSelectedNavigator = false
     private var hidePending = false
-    private var lastHandledDestroyTimestamp = 0L
+    private var lastHandledStopTimestamp = 0L
 
     private data class ForegroundSnapshot(
         val packageName: String?,
@@ -32,7 +32,7 @@ class NavAccessibilityService : AccessibilityService() {
                 val selected = prefs.getStringSet("NAV_PACKAGES", defaults)?.toSet() ?: defaults
                 val snapshot = getForegroundSnapshot(selected)
                 snapshot?.let {
-                    handleForegroundPackage(it.packageName, it.selectedNavigatorWasDestroyed)
+                    handleForegroundPackage(it.packageName, it.selectedNavigatorWasStopped)
                 }
             }
             handler.postDelayed(this, 500L)
@@ -70,7 +70,7 @@ class NavAccessibilityService : AccessibilityService() {
             ?: event.packageName?.toString()
             ?: rootInActiveWindow?.packageName?.toString()
             ?: return
-        handleForegroundPackage(foreground, snapshot?.selectedNavigatorWasDestroyed ?: false)
+        handleForegroundPackage(foreground, snapshot?.selectedNavigatorWasStopped ?: false)
     }
 
     private fun getForegroundSnapshot(selected: Set<String>): ForegroundSnapshot? {
@@ -108,21 +108,21 @@ class NavAccessibilityService : AccessibilityService() {
                     latestSelectedResumeTime = timestamp
                 }
                 if (event.eventType == UsageEvents.Event.ACTIVITY_STOPPED &&
-                    timestamp > latestSelectedDestroyTime) {
-                    latestSelectedDestroyTime = timestamp
+                    timestamp > latestSelectedStopTime) {
+                    latestSelectedStopTime = timestamp
                 }
             }
         }
 
         val stoppedAfterLeaving = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            latestSelectedDestroyTime > lastHandledDestroyTimestamp &&
-            latestSelectedDestroyTime > latestSelectedResumeTime &&
+            latestSelectedStopTime > lastHandledStopTimestamp &&
+            latestSelectedStopTime > latestSelectedResumeTime &&
             latestForegroundPackage?.let { it !in selected } == true
 
-        if (destroyedAfterLeaving) {
-            lastHandledDestroyTimestamp = latestSelectedDestroyTime
+        if (stoppedAfterLeaving) {
+            lastHandledStopTimestamp = latestSelectedStopTime
         }
-        return ForegroundSnapshot(latestForegroundPackage, destroyedAfterLeaving)
+        return ForegroundSnapshot(latestForegroundPackage, stoppedAfterLeaving)
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -146,7 +146,7 @@ class NavAccessibilityService : AccessibilityService() {
 
     private fun handleForegroundPackage(
         activePkg: String?,
-        selectedNavigatorWasDestroyed: Boolean
+        selectedNavigatorWasStopped: Boolean
     ) {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("AUTO_NAV_WIDGET", false)) return
@@ -183,7 +183,7 @@ class NavAccessibilityService : AccessibilityService() {
 
         // Back/Recents removal may stop the navigator activity. In that case
         // hide immediately; ordinary app switching keeps the 30-second grace.
-        if (selectedNavigatorWasDestroyed) {
+        if (selectedNavigatorWasStopped) {
             handler.removeCallbacks(hideWidgetRunnable)
             hidePending = false
             stopFloatingWidget()
