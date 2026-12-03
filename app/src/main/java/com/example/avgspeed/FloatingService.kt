@@ -7,10 +7,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.app.AppOpsManager
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
-import android.os.Process
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -73,10 +69,6 @@ class FloatingService : Service() {
     private var lastLocation: Location? = null
     private var lastMoveTime = 0L
     private var lastVoiceTime = 0L
-        private var wasInNavApp = false
-    private var navExitTimestamp = 0L
-    private var lastAppCheckTime = 0L
-    private var lastForegroundPkg = ""
 
     private var lastTapTime = 0L
     private var isLongClosed = false
@@ -84,6 +76,8 @@ class FloatingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val longPressRunnable = Runnable {
         isLongClosed = true
+        getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("NAV_WIDGET_MANUALLY_CLOSED", true).apply()
         Toast.makeText(this, "Виджет закрыт", Toast.LENGTH_SHORT).show()
         stopSelf()
     }
@@ -113,55 +107,12 @@ class FloatingService : Service() {
                         checkLimitAndAdvice(avgSpeed)
                     }
                 }
-                checkNavClosed(System.currentTimeMillis())
                 handler.postDelayed(this, 400)
-
-            }
-             }
-                  private fun hasUsageStatsPermission(): Boolean {
-        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
-
-       private fun getTopPackageName(): String {
-        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val end = System.currentTimeMillis()
-        val events = usm.queryEvents(end - 60_000L, end)
-        val ev = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(ev)
-            if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                if (!ev.packageName.isNullOrEmpty()) {
-                    lastForegroundPkg = ev.packageName
-                }
             }
         }
-        return lastForegroundPkg
     }
- private fun checkNavClosed(now: Long) {
-        if (now - lastAppCheckTime < 1500L) return
-        lastAppCheckTime = now
-        if (!hasUsageStatsPermission()) return
 
-        val pkg = getTopPackageName()
-        if (pkg.isEmpty() || pkg == packageName || pkg == "com.android.systemui") return
-
-        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        val defApps = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
-        val navApps = prefs.getStringSet("NAV_PACKAGES", defApps) ?: defApps
-
-        if (pkg in navApps) {
-            wasInNavApp = true
-            navExitTimestamp = 0L
-        } else if (wasInNavApp) {
-            if (navExitTimestamp == 0L) navExitTimestamp = now
-            else if (now - navExitTimestamp >= 2500L) stopSelf()
-        }
-    }
- }
-        private val locationCallback = object : LocationCallback() {
+    private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             if (!isTracking && !useLatviaZones) return
             for (location in result.locations) {
@@ -262,9 +213,6 @@ class FloatingService : Service() {
         useAutoReset = prefs.getBoolean("AUTO_RESET", true)
                 useLatviaZones = prefs.getBoolean("AUTO_ZONES_LV", true)
         updateWidgetLayout()
-     if (intent?.getBooleanExtra("FROM_NAV_COMBO", false) == true) {
-            wasInNavApp = true
-        }
         if (useLatviaZones && androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val req = com.google.android.gms.location.LocationRequest.Builder(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 1500L)
                 .setMinUpdateIntervalMillis(1000L)
@@ -328,6 +276,8 @@ class FloatingService : Service() {
             gravity = Gravity.CENTER
             includeFontPadding = false
             setOnClickListener {
+                getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+                    .putBoolean("NAV_WIDGET_MANUALLY_CLOSED", true).apply()
                 Toast.makeText(this@FloatingService, "Виджет закрыт", Toast.LENGTH_SHORT).show()
                 stopSelf()
             }
