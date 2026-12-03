@@ -69,6 +69,7 @@ class FloatingService : Service() {
     private var lastLocation: Location? = null
     private var lastMoveTime = 0L
     private var lastVoiceTime = 0L
+    private var isRecordingZoneTrack = false
 
     private var lastTapTime = 0L
     private var isLongClosed = false
@@ -143,6 +144,7 @@ class FloatingService : Service() {
                         }
                     }
                 }
+                if (isRecordingZoneTrack) appendZoneTrackPoint(location)
                 handleLatviaZones(location)
             }
         }
@@ -200,10 +202,53 @@ class FloatingService : Service() {
     private var savedLimitBeforeZone: Int? = null
     private var minDistToTarget = Float.MAX_VALUE
 
+    private fun appendZoneTrackPoint(location: Location) {
+        if (location.accuracy > 35f) return
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val arr = try {
+            org.json.JSONArray(prefs.getString("ZONE_TRACK_POINTS", "[]") ?: "[]")
+        } catch (_: Exception) { org.json.JSONArray() }
+        val last = if (arr.length() > 0) arr.optJSONObject(arr.length() - 1) else null
+        if (last != null) {
+            val distance = LatviaSpeedZones.distanceMeters(
+                last.optDouble("lat"), last.optDouble("lon"),
+                location.latitude, location.longitude
+            )
+            if (distance < 4f) return
+        }
+        arr.put(org.json.JSONObject().put("lat", location.latitude).put("lon", location.longitude))
+        prefs.edit().putString("ZONE_TRACK_POINTS", arr.toString()).apply()
+    }
+
+    private fun startZoneTrackRecording() {
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("ZONE_TRACK_POINTS", "[]").putBoolean("ZONE_TRACK_RECORDING", true).apply()
+        isRecordingZoneTrack = true
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
+                .setMinUpdateIntervalMillis(750L)
+                .build()
+            fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+        }
+        Toast.makeText(this, "Запись GPS-трека началась", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopZoneTrackRecording() {
+        isRecordingZoneTrack = false
+        getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("ZONE_TRACK_RECORDING", false).apply()
+        Toast.makeText(this, "Запись GPS-трека остановлена", Toast.LENGTH_SHORT).show()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            "ZONE_TRACK_START" -> startZoneTrackRecording()
+            "ZONE_TRACK_STOP" -> stopZoneTrackRecording()
+        }
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        isRecordingZoneTrack = prefs.getBoolean("ZONE_TRACK_RECORDING", false)
         isCircle = prefs.getBoolean("IS_CIRCLE", true)
         widgetSizeDp = prefs.getInt("SIZE", 110)
         widgetAlphaPct = prefs.getInt("ALPHA", 90)
