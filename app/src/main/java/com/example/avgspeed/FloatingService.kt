@@ -302,6 +302,19 @@ class FloatingService : Service() {
         when (intent?.action) {
             "ZONE_TRACK_START" -> startZoneTrackRecording()
             "ZONE_TRACK_STOP" -> stopZoneTrackRecording()
+            "HIDE_WIDGET" -> {
+                if (::rootContainer.isInitialized && rootContainer.isAttachedToWindow) {
+                    windowManager.removeView(rootContainer)
+                }
+                return START_NOT_STICKY
+            }
+            "SHOW_WIDGET" -> {
+                if (::rootContainer.isInitialized && !rootContainer.isAttachedToWindow) {
+                    windowManager.addView(rootContainer, windowParams)
+                    updateWidgetLayout()
+                }
+                return START_NOT_STICKY
+            }
         }
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         isRecordingZoneTrack = prefs.getBoolean("ZONE_TRACK_RECORDING", false)
