@@ -514,6 +514,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val btnChooseNavApps = makeMenuCard("📱  ВЫБРАТЬ НАВИГАЦИОННЫЕ ПРИЛОЖЕНИЯ") {
             showNavAppsPickerDialog(prefs)
         }
+        val btnWidgetContent = makeMenuCard("🧩  СОДЕРЖИМОЕ ВИДЖЕТА") {
+            showWidgetContentDialog(prefs)
+        }
         val btnAudio = makeMenuCard("🔊  НАСТРОЙКИ ЗВУКА И СИГНАЛА") {
             showAudioSettingsDialog(prefs)
         }
@@ -548,7 +551,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             tvNavHideDelay, seekNavHideDelay,
             radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
             customRow, swYellow, swAutoReset, swLatviaZones,
-            swAutoNavWidget, btnChooseNavApps, btnAudio, btnAppearance, btnShortcut, btnAbout
+            swAutoNavWidget, btnChooseNavApps, btnWidgetContent, btnAudio, btnAppearance, btnShortcut, btnAbout
         ).forEach { box.addView(it) }
 
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
@@ -558,6 +561,55 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("⚙️ Настройки виджета")
             .setView(scrollSettings)
             .setPositiveButton("Готово", null)
+            .show()
+    }
+
+    private fun showWidgetContentDialog(prefs: android.content.SharedPreferences) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 20, 40, 16)
+        }
+        fun option(title: String, key: String, defaultValue: Boolean): Switch {
+            return Switch(this).apply {
+                text = title
+                textSize = 14f
+                isChecked = prefs.getBoolean(key, defaultValue)
+                setPadding(0, 8, 0, 8)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(key, checked).apply()
+                    notifyWidgetUpdate()
+                }
+            }
+        }
+        box.addView(TextView(this).apply {
+            text = "Главная средняя скорость всегда остаётся крупной. Выбери дополнительные данные:"
+            textSize = 13f
+            setPadding(0, 0, 0, 10)
+        })
+        box.addView(option("Текущая скорость", "WIDGET_SHOW_CURRENT", true))
+        box.addView(option("Пройденное расстояние", "WIDGET_SHOW_DISTANCE", true))
+        box.addView(option("Время движения", "WIDGET_SHOW_TIME", true))
+        box.addView(option("Название участка", "WIDGET_SHOW_ROUTE", false))
+        box.addView(option("Оставшееся расстояние участка", "WIDGET_SHOW_REMAINING", false))
+        box.addView(option("Лимит скорости", "WIDGET_SHOW_LIMIT", true))
+        box.addView(option("Автоматический размер текста", "WIDGET_AUTO_TEXT_SIZE", true))
+        applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
+        AlertDialog.Builder(this)
+            .setTitle("🧩 Содержимое виджета")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Готово", null)
+            .setNeutralButton("По умолчанию") { _, _ ->
+                prefs.edit()
+                    .putBoolean("WIDGET_SHOW_CURRENT", true)
+                    .putBoolean("WIDGET_SHOW_DISTANCE", true)
+                    .putBoolean("WIDGET_SHOW_TIME", true)
+                    .putBoolean("WIDGET_SHOW_ROUTE", false)
+                    .putBoolean("WIDGET_SHOW_REMAINING", false)
+                    .putBoolean("WIDGET_SHOW_LIMIT", true)
+                    .putBoolean("WIDGET_AUTO_TEXT_SIZE", true)
+                    .apply()
+                notifyWidgetUpdate()
+            }
             .show()
     }
 
