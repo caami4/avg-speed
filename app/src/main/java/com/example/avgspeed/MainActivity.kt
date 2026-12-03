@@ -545,10 +545,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         listOf(
+            tvNavHideDelay, seekNavHideDelay,
             radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
             customRow, swYellow, swAutoReset, swLatviaZones,
-            swAutoNavWidget, tvNavHideDelay, seekNavHideDelay, btnChooseNavApps,
-            btnAudio, btnAppearance, btnShortcut, btnAbout
+            swAutoNavWidget, btnChooseNavApps, btnAudio, btnAppearance, btnShortcut, btnAbout
         ).forEach { box.addView(it) }
 
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
@@ -1103,6 +1103,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 val edit = Button(this).apply {
                     text = "✏️"
                     setOnClickListener {
+                        // Reload the latest saved object: the row's captured zone may be stale
+                        // after the user has renamed the route in a previous edit.
+                        val currentZone = LatviaSpeedZones.getCustomZones(this@MainActivity)
+                            .firstOrNull { it.id == zone.id } ?: zone
                         val editBox = LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             setPadding(36, 16, 36, 8)
@@ -1114,14 +1118,14 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 if (numeric) inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
                             }
                         }
-                        val nameField = field("Название участка", zone.name)
-                        val limitField = field("Лимит скорости, км/ч", zone.limit.toString(), true)
-                        val latAField = field("Широта точки А", zone.latA.toString(), true)
-                        val lonAField = field("Долгота точки А", zone.lonA.toString(), true)
-                        val latBField = field("Широта точки Б", zone.latB.toString(), true)
-                        val lonBField = field("Долгота точки Б", zone.lonB.toString(), true)
+                        val nameField = field("Название участка", currentZone.name)
+                        val limitField = field("Лимит скорости, км/ч", currentZone.limit.toString(), true)
+                        val latAField = field("Широта точки А", currentZone.latA.toString(), true)
+                        val lonAField = field("Долгота точки А", currentZone.lonA.toString(), true)
+                        val latBField = field("Широта точки Б", currentZone.latB.toString(), true)
+                        val lonBField = field("Долгота точки Б", currentZone.lonB.toString(), true)
                         editBox.addView(TextView(this@MainActivity).apply {
-                            text = "Трек: ${zone.routePoints.size} GPS-точек • ${String.format(Locale.US, "%.2f", zone.lengthKm())} км. Изменение координат обновит крайние точки трека."
+                            text = "Трек: ${currentZone.routePoints.size} GPS-точек • ${String.format(Locale.US, "%.2f", currentZone.lengthKm())} км. Изменение координат обновит крайние точки трека."
                             textSize = 13f
                         })
                         listOf(nameField, limitField, latAField, lonAField, latBField, lonBField).forEach { editBox.addView(it) }
@@ -1142,7 +1146,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                     Toast.makeText(this@MainActivity, "Проверь название, координаты и лимит 30–130 км/ч", Toast.LENGTH_LONG).show()
                                     return@setPositiveButton
                                 }
-                                val updatedPoints = zone.routePoints.toMutableList()
+                                val updatedPoints = currentZone.routePoints.toMutableList()
                                 if (updatedPoints.size >= 2) {
                                     updatedPoints[0] = GeoPoint(latA, lonA)
                                     updatedPoints[updatedPoints.lastIndex] = GeoPoint(latB, lonB)
