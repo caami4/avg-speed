@@ -81,7 +81,7 @@ class NavAccessibilityService : AccessibilityService() {
         // Schedule only once. Repeated events must not restart the 60-second timer.
         if (!hidePending) {
             hidePending = true
-            handler.postDelayed(hideWidgetRunnable, 60_000L)
+            handler.postDelayed(hideWidgetRunnable, 45_000L)
         }
     }
 
