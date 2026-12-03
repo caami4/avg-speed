@@ -21,7 +21,7 @@ class NavAccessibilityService : AccessibilityService() {
 
     private data class ForegroundSnapshot(
         val packageName: String?,
-        val selectedNavigatorWasDestroyed: Boolean
+        val selectedNavigatorWasStopped: Boolean
     )
 
     private val foregroundCheckRunnable = object : Runnable {
@@ -84,7 +84,7 @@ class NavAccessibilityService : AccessibilityService() {
         var latestForegroundPackage: String? = null
         var latestForegroundTime = 0L
         var latestSelectedResumeTime = 0L
-        var latestSelectedDestroyTime = 0L
+        var latestSelectedStopTime = 0L
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
@@ -107,14 +107,14 @@ class NavAccessibilityService : AccessibilityService() {
                     timestamp > latestSelectedResumeTime) {
                     latestSelectedResumeTime = timestamp
                 }
-                if (event.eventType == UsageEvents.Event.ACTIVITY_DESTROYED &&
+                if (event.eventType == UsageEvents.Event.ACTIVITY_STOPPED &&
                     timestamp > latestSelectedDestroyTime) {
                     latestSelectedDestroyTime = timestamp
                 }
             }
         }
 
-        val destroyedAfterLeaving = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        val stoppedAfterLeaving = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             latestSelectedDestroyTime > lastHandledDestroyTimestamp &&
             latestSelectedDestroyTime > latestSelectedResumeTime &&
             latestForegroundPackage?.let { it !in selected } == true
@@ -181,7 +181,7 @@ class NavAccessibilityService : AccessibilityService() {
         if (!wasInSelectedNavigator) return
         if (activePkg?.contains("inputmethod") == true) return
 
-        // Back/Recents removal may destroy the navigator activity. In that case
+        // Back/Recents removal may stop the navigator activity. In that case
         // hide immediately; ordinary app switching keeps the 30-second grace.
         if (selectedNavigatorWasDestroyed) {
             handler.removeCallbacks(hideWidgetRunnable)
