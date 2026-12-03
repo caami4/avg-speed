@@ -168,6 +168,10 @@ object LatviaSpeedZones {
         return best.toFloat()
     }
 
+    fun isLocationOnRecordedRoute(zone: SpeedZone, lat: Double, lon: Double, corridorMeters: Float = 45f): Boolean {
+        return zone.routePoints.size < 2 || distanceToRouteMeters(lat, lon, zone.routePoints) <= corridorMeters
+    }
+
     fun checkGateEntry(ctx: Context, lat: Double, lon: Double, radiusMeters: Float = 130f): ActiveZonePass? {
         for (z in getAllZones(ctx)) {
             val hasRoute = z.routePoints.size >= 2
