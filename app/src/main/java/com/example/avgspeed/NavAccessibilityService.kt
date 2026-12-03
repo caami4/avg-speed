@@ -138,13 +138,12 @@ class NavAccessibilityService : AccessibilityService() {
         // Ignore keyboards: they are transient windows, not an app switch.
         if (activePkg.contains("inputmethod")) return
 
-        // ACTIVITY_STOPPED is deliberately NOT treated as a full close:
-        // Android sends it both when an app is backgrounded and when it exits.
-        // Every departure gets the same 30-second grace period.
-        if (!hidePending) {
-            hidePending = true
-            handler.postDelayed(hideWidgetRunnable, 30_000L)
-        }
+        // Restore the previous behavior: hide the widget immediately
+        // whenever the selected navigator is no longer in the foreground.
+        handler.removeCallbacks(hideWidgetRunnable)
+        hidePending = false
+        stopFloatingWidget()
+        wasInSelectedNavigator = false
     }
 
     private fun stopFloatingWidget() {
