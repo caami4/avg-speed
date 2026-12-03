@@ -208,7 +208,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         fun makeMainCardBtn(label: String, weight: Float = 1f, rMargin: Int = 0, lMargin: Int = 0): Button {
             return Button(this).apply {
                 text = label
-                textSize = 12f
+                textSize = 10.5f
+                isSingleLine = true
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(if (isLight) Color.parseColor("#111827") else Color.WHITE)
                 background = GradientDrawable().apply {
@@ -519,7 +520,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("ℹ️ AvgSpeed LV")
-                .setMessage("Версия: $versionName\\nНомер сборки: $versionCode")
+                .setMessage("Версия: $versionName\nНомер сборки: $versionCode")
                 .setPositiveButton("Закрыть", null)
                 .show()
         }
