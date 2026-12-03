@@ -1,6 +1,9 @@
 package com.example.avgspeed
 
 import android.accessibilityservice.AccessibilityService
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -14,30 +17,98 @@ class NavAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var wasInSelectedNavigator = false
     private var hidePending = false
+    private var lastForegroundPackage: String? = null
+
+    private val foregroundCheckRunnable = object : Runnable {
+        override fun run() {
+            val foreground = getForegroundPackageFromUsageStats()
+            if (foreground != null) {
+                lastForegroundPackage = foreground
+                handleForegroundPackage(foreground)
+            }
+            handler.postDelayed(this, 500L)
+        }
+    }
 
     private val hideWidgetRunnable = Runnable {
         if (hidePending && wasInSelectedNavigator) {
             if (FloatingService.isRunning) {
                 stopService(Intent(this, FloatingService::class.java))
             }
-            // End this navigation session. The next navigator event will clear
-            // the manual-close lock and can start a fresh FloatingService.
             wasInSelectedNavigator = false
         }
         hidePending = false
     }
 
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        handler.removeCallbacks(foregroundCheckRunnable)
+        handler.post(foregroundCheckRunnable)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
 
-        val activePkg = event.packageName?.toString()
+        // Usage access is the primary source because MIUI can delay accessibility
+        // window events. Keep the event package as a fallback if usage access is
+        // temporarily unavailable.
+        val foreground = getForegroundPackageFromUsageStats()
+            ?: event.packageName?.toString()
             ?: rootInActiveWindow?.packageName?.toString()
             ?: return
+        lastForegroundPackage = foreground
+        handleForegroundPackage(foreground)
+    }
 
+    private fun getForegroundPackageFromUsageStats(): String? {
+        if (!hasUsageAccess()) return null
+        val usageStats = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            ?: return null
+        val now = System.currentTimeMillis()
+        val events = usageStats.queryEvents(now - 60_000L, now) ?: return null
+        val event = UsageEvents.Event()
+        var latestPackage: String? = null
+        var latestTime = 0L
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val isForegroundEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+            } else {
+                @Suppress("DEPRECATION")
+                event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+            }
+            if (isForegroundEvent && event.timeStamp >= latestTime) {
+                latestTime = event.timeStamp
+                latestPackage = event.packageName
+            }
+        }
+        return latestPackage
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        @Suppress("DEPRECATION")
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                packageName
+            )
+        } else {
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                packageName
+            )
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun handleForegroundPackage(activePkg: String) {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("AUTO_NAV_WIDGET", false)) return
 
@@ -70,14 +141,11 @@ class NavAccessibilityService : AccessibilityService() {
 
         if (!wasInSelectedNavigator) return
 
-        // Ignore keyboard windows: they do not mean the user left navigation.
-        // Do NOT ignore System UI: Home/Recents transitions are how Android and
-        // MIUI often report leaving or closing the navigator. Ignoring them left
-        // wasInSelectedNavigator=true forever and blocked the next auto-start.
+        // Ignore keyboard packages: they do not mean the user left navigation.
         if (activePkg.contains("inputmethod")) return
 
-        // Start one 30-second grace period for any non-navigator foreground
-        // transition. Returning to a selected navigator cancels it above.
+        // A 30-second grace period starts as soon as UsageStats reports that
+        // another app is foreground. Returning to navigation cancels it.
         if (!hidePending) {
             hidePending = true
             handler.postDelayed(hideWidgetRunnable, 30_000L)
@@ -86,12 +154,14 @@ class NavAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         handler.removeCallbacks(hideWidgetRunnable)
+        handler.removeCallbacks(foregroundCheckRunnable)
         hidePending = false
         wasInSelectedNavigator = false
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(hideWidgetRunnable)
+        handler.removeCallbacks(foregroundCheckRunnable)
         hidePending = false
         wasInSelectedNavigator = false
         super.onDestroy()
