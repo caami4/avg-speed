@@ -292,7 +292,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 listOf(
             tvAvgSpeed, tvStatus, btnToggle,
             tvLimitLabel, limitRow, tolRow,
-            btnWazeCombo, btnOverlay, btnCloseOverlay, bottomRow, btnRadarRegistry
+            btnOverlay, btnCloseOverlay, bottomRow, btnRadarRegistry
         ).forEach { layout.addView(it) }
 
         styleMainScreen(layout, tvAvgSpeed, tvStatus, tvLimitLabel, limitRow, tolRow, isLight, prefs.getFloat("UI_SCALE", 1.0f))
@@ -569,7 +569,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             tvNavHideDelay, seekNavHideDelay,
             radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
             customRow, swYellow, swAutoReset, swLatviaZones,
-            swAutoNavWidget, btnChooseNavApps, btnWidgetContent, btnAudio, btnAppearance, btnShortcut, btnAbout
+            swAutoNavWidget, btnChooseNavApps, btnWidgetContent, btnAudio, btnAppearance, btnAbout
         ).forEach { box.addView(it) }
 
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
