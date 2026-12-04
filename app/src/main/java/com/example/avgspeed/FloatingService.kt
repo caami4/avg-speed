@@ -55,6 +55,27 @@ class FloatingService : Service() {
     private lateinit var fusedClient: FusedLocationProviderClient
     private var tts: TextToSpeech? = null
 
+    // Use WindowManager ownership (parent), not isAttachedToWindow, which can
+    // briefly be false while an addView operation is already in progress.
+    private fun showWidgetView() {
+        if (!::rootContainer.isInitialized || !::windowManager.isInitialized) return
+        if (rootContainer.parent == null) {
+            windowManager.addView(rootContainer, windowParams)
+        }
+        updateWidgetLayout()
+    }
+
+    private fun hideWidgetView() {
+        if (!::rootContainer.isInitialized || !::windowManager.isInitialized) return
+        if (rootContainer.parent != null) {
+            try {
+                windowManager.removeView(rootContainer)
+            } catch (_: IllegalArgumentException) {
+                // Already removed by a previous HIDE request.
+            }
+        }
+    }
+
     private var isCircle = true
     private var widgetSizeDp = 110
     private var widgetAlphaPct = 90
@@ -311,16 +332,11 @@ class FloatingService : Service() {
             "ZONE_TRACK_START" -> startZoneTrackRecording()
             "ZONE_TRACK_STOP" -> stopZoneTrackRecording()
             "HIDE_WIDGET" -> {
-                if (::rootContainer.isInitialized && rootContainer.isAttachedToWindow) {
-                    windowManager.removeView(rootContainer)
-                }
+                hideWidgetView()
                 return START_NOT_STICKY
             }
             "SHOW_WIDGET" -> {
-                if (::rootContainer.isInitialized && !rootContainer.isAttachedToWindow) {
-                    windowManager.addView(rootContainer, windowParams)
-                    updateWidgetLayout()
-                }
+                showWidgetView()
                 return START_NOT_STICKY
             }
         }
@@ -497,8 +513,7 @@ class FloatingService : Service() {
             }
         })
 
-        windowManager.addView(rootContainer, windowParams)
-        updateWidgetLayout()
+        showWidgetView()
     }
   private fun checkLimitAndAdvice(avgSpeed: Double) {
         val effectiveLimit = speedLimit + speedBonus
@@ -714,8 +729,6 @@ class FloatingService : Service() {
         handler.removeCallbacks(timerRunnable)
         fusedClient.removeLocationUpdates(locationCallback)
         tts?.shutdown()
-        if (::rootContainer.isInitialized && rootContainer.isAttachedToWindow) {
-            windowManager.removeView(rootContainer)
-        }
+        hideWidgetView()
     }
   }
