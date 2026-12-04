@@ -1356,8 +1356,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 } else Toast.makeText(this@MainActivity, "В буфере нет базы участков", Toast.LENGTH_SHORT).show()
             }
         }
-        backupRow.addView(btnCopy, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        backupRow.addView(btnPaste, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        backupRow.gravity = Gravity.CENTER_VERTICAL
+        btnCopy.gravity = Gravity.CENTER
+        btnPaste.gravity = Gravity.CENTER
+        backupRow.addView(btnCopy, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(6) })
+        backupRow.addView(btnPaste, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginStart = dp(6) })
 
         box.addView(tvStatus)
         box.addView(btnA)
