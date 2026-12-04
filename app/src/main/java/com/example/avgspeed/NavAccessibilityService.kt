@@ -144,7 +144,11 @@ class NavAccessibilityService : AccessibilityService() {
         // Ignore keyboards: they are transient windows, not an app switch.
         if (activePkg.contains("inputmethod")) return
 
-        handler.removeCallbacks(hideWidgetRunnable)
+        // The foreground package is polled every 500 ms. Start the hide
+        // countdown only once; restarting it on every poll prevents any
+        // non-zero delay from ever expiring.
+        if (hidePending) return
+
         hidePending = true
         val delaySeconds = prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)
         if (delaySeconds == 0) {
