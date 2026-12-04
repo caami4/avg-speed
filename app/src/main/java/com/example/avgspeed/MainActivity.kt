@@ -384,21 +384,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
             notifyWidgetUpdate()
         }
 
-        val radioGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, 6, 0, 0)
-        }
-        val rbCircle = RadioButton(this).apply { id = View.generateViewId(); text = "Круглый   "; textSize = 14f }
-        val rbSquare = RadioButton(this).apply { id = View.generateViewId(); text = "Квадратный"; textSize = 14f }
-        radioGroup.addView(rbCircle)
-        radioGroup.addView(rbSquare)
-        if (prefs.getBoolean("IS_CIRCLE", true)) rbCircle.isChecked = true else rbSquare.isChecked = true
-        radioGroup.setOnCheckedChangeListener { _, checkedId ->
-            prefs.edit().putBoolean("IS_CIRCLE", checkedId == rbCircle.id).apply()
-            notifyWidgetUpdate()
-        }
-
         val tvSizeLabel = TextView(this).apply {
             text = "Размер виджета: ${prefs.getInt("SIZE", 110)}"
             textSize = 13f
