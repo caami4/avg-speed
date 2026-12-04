@@ -335,8 +335,11 @@ class FloatingService : Service() {
                 hideWidgetView()
                 return START_NOT_STICKY
             }
+            "SHOW_WIDGET" -> {
+                showWidgetView()
+                return START_NOT_STICKY
+            }
         }
-        val shouldShowWidget = intent?.action == "SHOW_WIDGET"
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("WIDGET_SQUARE_REMOVED_V1", false)) {
             prefs.edit()
@@ -353,10 +356,7 @@ class FloatingService : Service() {
         useYellowZone = prefs.getBoolean("YELLOW_ZONE", true)
         useAutoReset = prefs.getBoolean("AUTO_RESET", true)
                 useLatviaZones = prefs.getBoolean("AUTO_ZONES_LV", true)
-        // Always refresh the widget from the latest preferences before showing it.
-        // This keeps navigator-triggered launches in sync after a style switch.
         updateWidgetLayout()
-        if (shouldShowWidget) showWidgetView()
         if (useLatviaZones && androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val req = com.google.android.gms.location.LocationRequest.Builder(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 1500L)
                 .setMinUpdateIntervalMillis(1000L)
