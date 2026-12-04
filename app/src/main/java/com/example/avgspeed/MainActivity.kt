@@ -1359,8 +1359,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         backupRow.gravity = Gravity.CENTER_VERTICAL
         btnCopy.gravity = Gravity.CENTER
         btnPaste.gravity = Gravity.CENTER
-        backupRow.addView(btnCopy, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(6) })
-        backupRow.addView(btnPaste, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginStart = dp(6) })
+        val backupButtonHeight = (64 * resources.displayMetrics.density).toInt()
+        val backupButtonGap = (6 * resources.displayMetrics.density).toInt()
+        backupRow.addView(btnCopy, LinearLayout.LayoutParams(0, backupButtonHeight, 1f).apply { marginEnd = backupButtonGap })
+        backupRow.addView(btnPaste, LinearLayout.LayoutParams(0, backupButtonHeight, 1f).apply { marginStart = backupButtonGap })
 
         box.addView(tvStatus)
         box.addView(btnA)
