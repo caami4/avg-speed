@@ -115,7 +115,11 @@ class NavAccessibilityService : AccessibilityService() {
             handler.removeCallbacks(hideWidgetRunnable)
             hidePending = false
 
-            if (!wasInSelectedNavigator) {
+            // Send SHOW_WIDGET only on the transition into a selected navigator.
+            // The foreground poll runs every 500 ms; repeatedly starting the
+            // foreground service on every poll can flood it with start commands.
+            val enteringNavigator = !wasInSelectedNavigator
+            if (enteringNavigator) {
                 prefs.edit().putBoolean("NAV_WIDGET_MANUALLY_CLOSED", false).apply()
             }
             wasInSelectedNavigator = true
@@ -123,11 +127,7 @@ class NavAccessibilityService : AccessibilityService() {
             val manuallyClosed = prefs.getBoolean("NAV_WIDGET_MANUALLY_CLOSED", false)
             val overlayAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                 Settings.canDrawOverlays(this)
-            if (!manuallyClosed && overlayAllowed) {
-                // Do not trust the static isRunning flag here: Android may
-                // recreate the service after stopping its process while the
-                // accessibility service remains alive. Always send SHOW_WIDGET
-                // so a fresh service initializes itself and then displays.
+            if (enteringNavigator && !manuallyClosed && overlayAllowed) {
                 val serviceIntent = Intent(this, FloatingService::class.java).apply {
                     action = "SHOW_WIDGET"
                 }
