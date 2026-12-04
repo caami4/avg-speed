@@ -341,6 +341,12 @@ class FloatingService : Service() {
             }
         }
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("WIDGET_SQUARE_REMOVED_V1", false)) {
+            prefs.edit()
+                .putBoolean("IS_CIRCLE", true)
+                .putBoolean("WIDGET_SQUARE_REMOVED_V1", true)
+                .apply()
+        }
         isRecordingZoneTrack = prefs.getBoolean("ZONE_TRACK_RECORDING", false)
         isCircle = prefs.getBoolean("IS_CIRCLE", true)
         widgetSizeDp = prefs.getInt("SIZE", 110)
