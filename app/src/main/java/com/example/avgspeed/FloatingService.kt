@@ -435,8 +435,10 @@ class FloatingService : Service() {
         }
 
         val sizePx = (widgetSizeDp * resources.displayMetrics.density).toInt()
+        val isNewWidgetStyle = prefs.getBoolean("WIDGET_STYLE_NEW", false)
+        val widgetWidthPx = if (isNewWidgetStyle) (sizePx * 1.65f).toInt() else sizePx
         windowParams = WindowManager.LayoutParams(
-            sizePx, sizePx, layoutType,
+            widgetWidthPx, sizePx, layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -638,13 +640,14 @@ class FloatingService : Service() {
     private fun updateWidgetLayout() {
         val density = resources.displayMetrics.density
         val sizePx = (widgetSizeDp * density).toInt()
-        windowParams.width = sizePx
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val isNewWidgetStyle = prefs.getBoolean("WIDGET_STYLE_NEW", false)
+        windowParams.width = if (isNewWidgetStyle) (sizePx * 1.65f).toInt() else sizePx
         windowParams.height = sizePx
 
         val scale = widgetSizeDp / 110f
         contentLayout.setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
-        tvSpeed.textSize = 46f * scale
-        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        tvSpeed.textSize = (if (isNewWidgetStyle) 42f else 46f) * scale
         val infoCount = listOf(
             "WIDGET_SHOW_CURRENT" to true,
             "WIDGET_SHOW_DISTANCE" to true,
@@ -679,8 +682,8 @@ class FloatingService : Service() {
         val alphaByte = ((widgetAlphaPct / 100f) * 255).toInt().coerceIn(40, 255)
         contentLayout.background = GradientDrawable().apply {
             setColor(Color.argb(alphaByte, 18, 18, 18))
-            shape = if (isCircle) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
-            if (!isCircle) cornerRadius = 22f * density
+            shape = if (!isNewWidgetStyle && isCircle) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+            if (isNewWidgetStyle || !isCircle) cornerRadius = 22f * density
             val strokeColor = when {
                 !isTracking -> Color.parseColor("#00E676")
                 useYellowZone && speedLimit > 0 && (tvSpeed.text.toString().toDoubleOrNull() ?: 0.0) >= (speedLimit + speedBonus - 2.0) -> Color.parseColor("#FFD600")
