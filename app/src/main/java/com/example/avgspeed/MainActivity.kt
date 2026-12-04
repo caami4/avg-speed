@@ -601,10 +601,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setPadding(36, 20, 36, 16)
         }
         box.addView(TextView(this).apply {
-            text = "Участки средней скорости\nМои GPS-маршруты: ${customs.size} • Стандартные участки: ${defaults.size}\n\nТвои записанные маршруты сохраняются отдельно. Нажми одну кнопку внизу — приложение найдёт похожие участки."
+            text = "Участки средней скорости\nМои GPS-маршруты: ${customs.size} • Стандартные участки: ${defaults.size}\n\nТвои записанные маршруты сохраняются отдельно. Нажми кнопку сверху — приложение найдёт похожие участки."
             textSize = 14f
             setPadding(0, 0, 0, 16)
         })
+        box.addView(compareButton)
 
         fun addSection(title: String, zones: List<SpeedZone>, customSection: Boolean) {
             box.addView(TextView(this).apply {
@@ -641,7 +642,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         addSection("Стандартные участки в приложении", defaults, false)
 
         val compareButton = Button(this).apply {
-            text = "СРАВНИТЬ МОИ GPS-МАРШРУТЫ С БАЗОЙ"
+            text = "СРАВНИТЬ МОИ GPS-МАРШРУТЫ"
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -673,30 +674,53 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         .setPositiveButton("ОК", null)
                         .show()
                 } else {
-                    val options = matches.map { (standard, custom, gap) ->
-                        "${standard.name}  ↔  ${custom.name}\nБаза: ${String.format(Locale.US, "%.1f", standard.lengthKm())} км • Твой: ${String.format(Locale.US, "%.1f", custom.lengthKm())} км • расхождение концов до ${String.format(Locale.US, "%.1f", gap / 1000.0)} км"
-                    }.toTypedArray()
+                    val resultBox = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(32, 12, 32, 8)
+                    }
+                    resultBox.addView(TextView(this@MainActivity).apply {
+                        text = "Нашёл похожие участки. Нажми «Объединить» только если это одна и та же дорога и тот же отрезок. После подтверждения твой GPS-трек станет рабочим для стандартного участка."
+                        textSize = 14f
+                        setPadding(0, 0, 0, 12)
+                    })
+                    matches.forEach { (standard, custom, gap) ->
+                        val card = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(0, 10, 0, 12)
+                        }
+                        card.addView(TextView(this@MainActivity).apply {
+                            text = "${standard.name}\nБаза: ${String.format(Locale.US, "%.1f", standard.lengthKm())} км\n\nТвой маршрут: ${custom.name}\nТрек: ${String.format(Locale.US, "%.1f", custom.lengthKm())} км • ${custom.routePoints.size} GPS-точек • лимит ${custom.limit} км/ч\nРасхождение концов до ${String.format(Locale.US, "%.1f", gap / 1000.0)} км"
+                            textSize = 14f
+                        })
+                        card.addView(Button(this@MainActivity).apply {
+                            text = "ОБЪЕДИНИТЬ ЭТИ УЧАСТКИ"
+                            setOnClickListener {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("Подтвердить объединение?")
+                                    .setMessage("Твой маршрут «${custom.name}» (${String.format(Locale.US, "%.1f", custom.lengthKm())} км, ${custom.routePoints.size} GPS-точек) будет использоваться вместо стандартной записи «${standard.name}» (${String.format(Locale.US, "%.1f", standard.lengthKm())} км).\n\nОригинальный GPS-трек останется сохранён. Объединение можно отменить в реестре.")
+                                    .setPositiveButton("Да, объединить") { _, _ ->
+                                        LatviaSpeedZones.replaceDefaultWithCustom(this@MainActivity, standard.id, custom.id)
+                                        Toast.makeText(this@MainActivity, "Готово: используется твой GPS-трек для ${standard.name}", Toast.LENGTH_LONG).show()
+                                        showRadarRegistryDialog()
+                                    }
+                                    .setNegativeButton("Отмена", null)
+                                    .show()
+                            }
+                        })
+                        resultBox.addView(card)
+                        resultBox.addView(View(this@MainActivity).apply {
+                            setBackgroundColor(Color.parseColor("#44515F"))
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+                        })
+                    }
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Найдены возможные совпадения")
-                        .setItems(options) { _, which ->
-                            val (standard, custom, gap) = matches[which]
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Объединить эти участки?")
-                                .setMessage("Стандартный: ${standard.name} — ${String.format(Locale.US, "%.1f", standard.lengthKm())} км\nТвой проверенный: ${custom.name} — ${String.format(Locale.US, "%.1f", custom.lengthKm())} км, ${custom.routePoints.size} GPS-точек, лимит ${custom.limit} км/ч.\n\nРасхождение крайних точек до ${String.format(Locale.US, "%.1f", gap / 1000.0)} км.\n\nПосле объединения автоматическое распознавание будет использовать твой GPS-трек. Обе записи останутся сохранены, объединение можно отменить.")
-                                .setPositiveButton("Объединить") { _, _ ->
-                                    LatviaSpeedZones.replaceDefaultWithCustom(this@MainActivity, standard.id, custom.id)
-                                    Toast.makeText(this@MainActivity, "Участки объединены: ${standard.name}", Toast.LENGTH_LONG).show()
-                                    showRadarRegistryDialog()
-                                }
-                                .setNegativeButton("Пропустить", null)
-                                .show()
-                        }
-                        .setNegativeButton("Закрыть", null)
+                        .setView(ScrollView(this@MainActivity).apply { addView(resultBox) })
+                        .setPositiveButton("Закрыть", null)
                         .show()
                 }
             }
         }
-        box.addView(compareButton)
         box.addView(TextView(this).apply {
             text = "Стационарные радары пока не добавлены: их внесём после проверки точных координат."
             textSize = 12f
