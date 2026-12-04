@@ -298,7 +298,12 @@ class FloatingService : Service() {
             val distToEnd = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, pass.targetLat, pass.targetLon)
             if (distToEnd < minDistToTarget) minDistToTarget = distToEnd
 
-            if (distToEnd <= 80f) {
+            val headingAligned = LatviaSpeedZones.isHeadingAlignedWithPass(
+                loc, pass.zone, pass.targetLat, pass.targetLon
+            )
+            // Confirm enough route progress and, when available, the vehicle's course
+            // before finishing. Unknown low-speed course does not block a valid finish.
+            if (distToEnd <= 80f && zonePassDistance >= 100f && headingAligned != false) {
                 val hours = (System.currentTimeMillis() - zonePassStartTime) / 3600000.0
                 val avg = if (hours > 0.0001) (zonePassDistance / 1000.0) / hours else 0.0
                 Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep()
