@@ -208,10 +208,15 @@ class FloatingService : Service() {
                     } else {
                         lastLocation?.let { prev ->
                             val dist = prev.distanceTo(location)
-                            if (dist >= 1.0f) {
+                            val deltaSeconds = (location.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) /
+                                1_000_000_000.0
+                            if (deltaSeconds in 0.0..15.0 && dist >= 2.5f) {
                                 totalDistance += dist
                                 lastLocation = location
                                 lastMoveTime = System.currentTimeMillis()
+                            } else if (deltaSeconds > 15.0) {
+                                // Re-establish the distance baseline after a long GPS gap.
+                                lastLocation = location
                             }
                         }
                     }
@@ -220,9 +225,18 @@ class FloatingService : Service() {
                 if (activePass != null) {
                     zoneLastLocation?.let { previous ->
                         val zoneStep = previous.distanceTo(location)
-                        if (zoneStep >= 1f && zoneStep <= 100f) zonePassDistance += zoneStep
+                        val deltaSeconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) /
+                            1_000_000_000.0
+                        if (deltaSeconds in 0.0..15.0 && zoneStep >= 2.5f && zoneStep <= 100f) {
+                            zonePassDistance += zoneStep
+                            zoneLastLocation = location
+                        } else if (deltaSeconds > 15.0 || zoneStep > 100f) {
+                            // Do not count a large gap or a teleport as travelled distance.
+                            zoneLastLocation = location
+                        }
+                    } ?: run {
+                        zoneLastLocation = location
                     }
-                    zoneLastLocation = location
                 }
                 handleLatviaZones(location)
             }
