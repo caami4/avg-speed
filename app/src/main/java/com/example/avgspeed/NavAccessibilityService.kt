@@ -144,6 +144,11 @@ class NavAccessibilityService : AccessibilityService() {
         // Ignore keyboards: they are transient windows, not an app switch.
         if (activePkg.contains("inputmethod")) return
 
+        // Leaving the navigator ends the manual-close suppression period.
+        // Clear it immediately, even while the widget's hide-delay is pending,
+        // so a quick return to the navigator can show the widget again.
+        prefs.edit().putBoolean("NAV_WIDGET_MANUALLY_CLOSED", false).apply()
+
         // The foreground package is polled every 500 ms. Start the hide
         // countdown only once; restarting it on every poll prevents any
         // non-zero delay from ever expiring.
