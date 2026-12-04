@@ -123,7 +123,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         btnToggle = Button(this).apply {
-            text = "СТАРТ (НА ВЕСЬ ЭКРАН)"
+            text = "СТАРТ ЗАМЕРА"
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setBackgroundColor(Color.parseColor("#00C853"))
@@ -177,7 +177,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         val btnOverlay = Button(this).apply {
-            text = "ОТКРЫТЬ ПОВЕРХ ОКОН"
+            text = "ПОКАЗАТЬ ВИДЖЕТ"
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setBackgroundColor(Color.parseColor("#2979FF"))
@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         val btnCloseOverlay = Button(this).apply {
-            text = "УБРАТЬ ВИДЖЕТ С ЭКРАНА"
+            text = "СКРЫТЬ ВИДЖЕТ"
             textSize = 12f
             setBackgroundColor(Color.parseColor("#2A1818"))
             setTextColor(Color.parseColor("#FF5252"))
@@ -236,10 +236,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val btnSettings = makeMainCardBtn("⚙️ НАСТРОЙКИ", 1f, rMargin = 5).apply {
             setOnClickListener { showSettingsDialog(prefs) }
         }
-        val btnQuickZones = makeMainCardBtn("📍 УЧАСТКИ", 1f, rMargin = 5, lMargin = 5).apply {
+        val btnQuickZones = makeMainCardBtn("📍 МОИ УЧАСТКИ", 1f, rMargin = 5, lMargin = 5).apply {
             setOnClickListener { showZoneCalibrateDialog() }
         }
-        val btnHistory = makeMainCardBtn("📊 ИСТОРИЯ", 1f, lMargin = 5).apply {
+        val btnHistory = makeMainCardBtn("📊 ИСТОРИЯ ЗАМЕРОВ", 1f, lMargin = 5).apply {
             setOnClickListener { showHistoryDialog(prefs) }
         }
         bottomRow.addView(btnSettings)
@@ -247,7 +247,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         bottomRow.addView(btnHistory)
 
         val btnRadarRegistry = Button(this).apply {
-            text = "🇱🇻 РАДАРЫ ЛАТВИИ — СПИСОК И ПРОВЕРКА"
+            text = "🇱🇻 БАЗА УЧАСТКОВ СРЕДНЕЙ СКОРОСТИ"
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -356,7 +356,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         val widgetStyleLabel = TextView(this).apply {
-            text = "Вариант виджета"
+            text = "Стиль виджета"
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 8, 0, 4)
@@ -367,12 +367,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
         val rbClassicWidget = RadioButton(this).apply {
             id = View.generateViewId()
-            text = "Обычный — нынешний вид"
+            text = "Классический"
             textSize = 14f
         }
         val rbNewWidget = RadioButton(this).apply {
             id = View.generateViewId()
-            text = "Новый — широкий информационный"
+            text = "Широкий"
             textSize = 14f
         }
         widgetStyleGroup.addView(rbClassicWidget)
@@ -385,7 +385,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         val tvSizeLabel = TextView(this).apply {
-            text = "Размер виджета: ${prefs.getInt("SIZE", 110)}"
+            text = "Размер виджета: ${prefs.getInt("SIZE", 110)} (условные единицы)"
             textSize = 13f
             setPadding(0, 16, 0, 4)
         }
@@ -450,7 +450,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         customRow.addView(btnCustomOk)
 
         val swYellow = Switch(this).apply {
-            text = "🟡 Жёлтая зона (за 2 км/ч)"
+            text = "🟡 Предупреждать за 2 км/ч до лимита"
             textSize = 13f
             isChecked = prefs.getBoolean("YELLOW_ZONE", true)
             setPadding(0, 12, 0, 12)
@@ -460,7 +460,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         }
         val swAutoReset = Switch(this).apply {
-            text = "⏱️ Авто-сброс (стоянка > 3 мин)"
+            text = "⏱️ Сбрасывать замер после стоянки более 3 минут"
             textSize = 13f
             isChecked = prefs.getBoolean("AUTO_RESET", true)
             setPadding(0, 12, 0, 8)
@@ -470,7 +470,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         }
         val swLatviaZones = Switch(this).apply {
-            text = "🇱🇻 Участки Латвии (автостарт/финиш)"
+            text = "🇱🇻 Автостарт/финиш на участках средней скорости"
             textSize = 13f
             isChecked = prefs.getBoolean("AUTO_ZONES_LV", true)
             setPadding(0, 12, 0, 14)
@@ -482,7 +482,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
 
         val swAutoNavWidget = Switch(this).apply {
-            text = "🚗 Автозапуск кружка с навигатором"
+            text = "🚗 Автопоказ виджета с навигатором"
             textSize = 13f
             isChecked = prefs.getBoolean("AUTO_NAV_WIDGET", false)
             setPadding(0, 12, 0, 6)
@@ -504,7 +504,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         }
         val tvNavHideDelay = TextView(this).apply {
-            text = "⏱ Задержка скрытия кружка: ${prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)} сек."
+            text = "Задержка скрытия виджета: ${prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)} сек."
             textSize = 13f
             setPadding(0, 2, 0, 2)
         }
@@ -513,7 +513,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             progress = prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    tvNavHideDelay.text = "⏱ Задержка скрытия кружка: $progress сек."
+                    tvNavHideDelay.text = "Задержка скрытия виджета: $progress сек."
                     if (fromUser) prefs.edit().putInt("NAV_WIDGET_HIDE_DELAY_SEC", progress).apply()
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -543,16 +543,16 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         }
 
-        val btnChooseNavApps = makeMenuCard("📱  ВЫБРАТЬ НАВИГАЦИОННЫЕ ПРИЛОЖЕНИЯ") {
+        val btnChooseNavApps = makeMenuCard("📱  ВЫБРАТЬ НАВИГАТОРЫ") {
             showNavAppsPickerDialog(prefs)
         }
-        val btnWidgetContent = makeMenuCard("🧩  СОДЕРЖИМОЕ ВИДЖЕТА") {
+        val btnWidgetContent = makeMenuCard("🧩  ДАННЫЕ НА ВИДЖЕТЕ") {
             showWidgetContentDialog(prefs)
         }
-        val btnAudio = makeMenuCard("🔊  НАСТРОЙКИ ЗВУКА И СИГНАЛА") {
+        val btnAudio = makeMenuCard("🔊  ЗВУК И ПРЕДУПРЕЖДЕНИЯ") {
             showAudioSettingsDialog(prefs)
         }
-        val btnAppearance = makeMenuCard("🎨  ВНЕШНИЙ ВИД И РАЗМЕР ТЕКСТА") {
+        val btnAppearance = makeMenuCard("🎨  ТЕМА И РАЗМЕР ТЕКСТА") {
             showAppearanceDialog(prefs)
         }
         val btnShortcut = makeMenuCard("📌  СОЗДАТЬ ЯРЛЫК «WAZE+»") {
@@ -579,19 +579,36 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 .show()
         }
 
-        listOf(
-            tvNavHideDelay, seekNavHideDelay,
-            widgetStyleLabel, widgetStyleGroup,
-            tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
-            customRow, swYellow, swAutoReset, swLatviaZones,
-            swAutoNavWidget, btnChooseNavApps, btnWidgetContent, btnAudio, btnAppearance, btnAbout
-        ).forEach { box.addView(it) }
+        fun addSettingsSection(title: String) {
+            box.addView(TextView(this).apply {
+                text = title
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor(if (isLight) "#526273" else "#80CBC4"))
+                setPadding(0, 20, 0, 6)
+            })
+        }
+
+        addSettingsSection("ПОВЕДЕНИЕ")
+        listOf(swAutoNavWidget, tvNavHideDelay, seekNavHideDelay, btnChooseNavApps).forEach { box.addView(it) }
+
+        addSettingsSection("ВНЕШНИЙ ВИД ВИДЖЕТА")
+        listOf(widgetStyleLabel, widgetStyleGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha).forEach { box.addView(it) }
+
+        addSettingsSection("КОНТРОЛЬ СКОРОСТИ")
+        listOf(customRow, swYellow, swLatviaZones).forEach { box.addView(it) }
+
+        addSettingsSection("АВТОМАТИЗАЦИЯ")
+        box.addView(swAutoReset)
+
+        addSettingsSection("ДОПОЛНИТЕЛЬНО")
+        listOf(btnWidgetContent, btnAudio, btnAppearance, btnAbout).forEach { box.addView(it) }
 
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
         val scrollSettings = ScrollView(this).apply { addView(box) }
 
         AlertDialog.Builder(this)
-            .setTitle("⚙️ Настройки виджета")
+            .setTitle("⚙️ Настройки")
             .setView(scrollSettings)
             .setPositiveButton("Готово", null)
             .show()
@@ -917,7 +934,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             handler.post(timerRunnable)
         } else {
             isTracking = false
-            btnToggle.text = "СТАРТ (НА ВЕСЬ ЭКРАН)"
+            btnToggle.text = "СТАРТ ЗАМЕРА"
             btnToggle.setBackgroundColor(Color.parseColor("#00C853"))
             btnToggle.setTextColor(Color.BLACK)
             tvStatus.text = "Обычный режим"
@@ -1013,7 +1030,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val checkedItems = BooleanArray(packages.size) { i -> packages[i] in currentSet }
 
         AlertDialog.Builder(this)
-            .setTitle("Запускать виджет вместе с:")
+            .setTitle("Показывать виджет при запуске:")
             .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
                 if (isChecked) currentSet.add(packages[which]) else currentSet.remove(packages[which])
             }
@@ -1135,7 +1152,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         val scroll = ScrollView(this).apply { addView(box) }
         AlertDialog.Builder(this)
-            .setTitle("🔊 Настройки звука и сигнала")
+            .setTitle("🔊 Звук и предупреждения")
             .setView(scroll)
             .setPositiveButton("Готово", null)
             .show()
@@ -1200,8 +1217,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
             ).apply { bottomMargin = 12 }
         }
 
-        val btnA = largeRecordButton("📍 ТОЧКА А — СТАРТ ЗАПИСИ", "#167C45")
-        val btnB = largeRecordButton("🏁 ТОЧКА Б — ФИНИШ И СОХРАНЕНИЕ", "#245EA8")
+        val btnA = largeRecordButton("📍 НАЧАТЬ ЗАПИСЬ (ТОЧКА А)", "#167C45")
+        val btnB = largeRecordButton("🏁 ЗАВЕРШИТЬ ЗАПИСЬ (ТОЧКА Б)", "#245EA8")
         btnA.setOnClickListener {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions()
@@ -1425,7 +1442,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
         val scroll = ScrollView(this).apply { addView(box) }
         AlertDialog.Builder(this)
-            .setTitle("📍 Запись GPS-трека участка")
+            .setTitle("📍 Создание участка")
             .setView(scroll)
             .setPositiveButton("Закрыть", null)
             .show()
