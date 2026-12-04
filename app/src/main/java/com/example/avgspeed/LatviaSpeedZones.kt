@@ -375,6 +375,35 @@ object LatviaSpeedZones {
         return candidates.minByOrNull { it.first }?.second
     }
 
+    /**
+     * Returns null when the GPS course is not reliable enough to judge direction.
+     * A false result means the vehicle is clearly travelling away from this pass's finish.
+     */
+    fun isHeadingAlignedWithPass(
+        location: Location,
+        zone: SpeedZone,
+        targetLat: Double,
+        targetLon: Double,
+        toleranceDegrees: Float = 95f
+    ): Boolean? {
+        if (!hasReliableHeading(location)) return null
+        val projection = projectToRoute(location.latitude, location.longitude, zone.routePoints)
+            ?: return null
+
+        val first = zone.routePoints.firstOrNull() ?: return null
+        val last = zone.routePoints.lastOrNull() ?: return null
+        val routeStartsAtA = distanceMeters(first.lat, first.lon, zone.latA, zone.lonA) <=
+            distanceMeters(last.lat, last.lon, zone.latA, zone.lonA)
+        val routeBearingAtoB = if (routeStartsAtA) projection.bearingDegrees
+            else normalizeBearing(projection.bearingDegrees + 180f)
+        val targetIsB = distanceMeters(targetLat, targetLon, zone.latB, zone.lonB) <=
+            distanceMeters(targetLat, targetLon, zone.latA, zone.lonA)
+        val expectedBearing = if (targetIsB) routeBearingAtoB
+            else normalizeBearing(routeBearingAtoB + 180f)
+
+        return bearingDifference(location.bearing, expectedBearing) <= toleranceDegrees
+    }
+
     // Compatibility overload for callers that only have coordinates and no course.
     fun checkGateEntry(
         ctx: Context,
