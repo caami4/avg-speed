@@ -582,7 +582,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         listOf(
             tvNavHideDelay, seekNavHideDelay,
             widgetStyleLabel, widgetStyleGroup,
-            radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
+            tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
             customRow, swYellow, swAutoReset, swLatviaZones,
             swAutoNavWidget, btnChooseNavApps, btnWidgetContent, btnAudio, btnAppearance, btnAbout
         ).forEach { box.addView(it) }
