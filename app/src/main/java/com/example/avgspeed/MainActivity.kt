@@ -605,8 +605,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
             textSize = 14f
             setPadding(0, 0, 0, 16)
         })
-        box.addView(compareButton)
-
         fun addSection(title: String, zones: List<SpeedZone>, customSection: Boolean) {
             box.addView(TextView(this).apply {
                 text = title
@@ -637,9 +635,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 })
             }
         }
-
-        addSection("Мои записанные участки", customs, true)
-        addSection("Стандартные участки в приложении", defaults, false)
 
         val compareButton = Button(this).apply {
             text = "СРАВНИТЬ МОИ GPS-МАРШРУТЫ"
@@ -721,6 +716,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             }
         }
+        box.addView(compareButton)
+        addSection("Мои записанные участки", customs, true)
+        addSection("Стандартные участки в приложении", defaults, false)
         box.addView(TextView(this).apply {
             text = "Стационарные радары пока не добавлены: их внесём после проверки точных координат."
             textSize = 12f
