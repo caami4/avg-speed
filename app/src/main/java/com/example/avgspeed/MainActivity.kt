@@ -590,12 +590,21 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val all = customs + defaults
         val verifiedCount = all.count { checked.contains(it.id) }
         val recordedCount = all.count { it.routePoints.size >= 2 }
+        fun endpointMatchScore(standard: SpeedZone, custom: SpeedZone): Pair<Double, Double> {
+            val directA = LatviaSpeedZones.distanceMeters(standard.latA, standard.lonA, custom.latA, custom.lonA).toDouble()
+            val directB = LatviaSpeedZones.distanceMeters(standard.latB, standard.lonB, custom.latB, custom.lonB).toDouble()
+            val reverseA = LatviaSpeedZones.distanceMeters(standard.latA, standard.lonA, custom.latB, custom.lonB).toDouble()
+            val reverseB = LatviaSpeedZones.distanceMeters(standard.latB, standard.lonB, custom.latA, custom.lonA).toDouble()
+            val direct = directA + directB
+            val reverse = reverseA + reverseB
+            return if (direct <= reverse) Pair(direct, maxOf(directA, directB)) else Pair(reverse, maxOf(reverseA, reverseB))
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 20, 36, 16)
         }
         val summary = TextView(this).apply {
-            text = "Участки средней скорости\nВ базе: ${all.size} • GPS-трек записан: $recordedCount • Отмечено проверенными: $verifiedCount\n\nГалочку «Проверено мной» ставь только после сверки реального участка и направления. Наличие записи в базе само по себе не означает, что координаты подтверждены."
+            text = "Участки средней скорости\nВ базе: ${all.size} • GPS-трек записан: $recordedCount • Отмечено проверенными: $verifiedCount\n\nГалочку «Проверено мной» ставь только после сверки реального участка и направления. Наличие записи в базе само по себе не означает, что координаты подтверждены.\n\nТеперь можно привязать свой проверенный GPS-трек к стандартному участку. Исходная запись сохраняется, а автоматическое распознавание использует твой маршрут."
             textSize = 14f
             setPadding(0, 0, 0, 16)
         }
@@ -633,6 +642,93 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
                 row.addView(details)
                 row.addView(check)
+
+                if (isCustom) {
+                    val linkedDefaults = defaults.filter { LatviaSpeedZones.getMergedCustomId(this, it.id) == zone.id }
+                    if (linkedDefaults.isNotEmpty()) {
+                        row.addView(TextView(this).apply {
+                            text = "🔗 Используется вместо: ${linkedDefaults.joinToString { it.name }}"
+                            textSize = 12f
+                            setTextColor(Color.parseColor("#80CBC4"))
+                        })
+                    }
+                } else {
+                    val linkedCustomId = LatviaSpeedZones.getMergedCustomId(this, zone.id)
+                    if (linkedCustomId != null) {
+                        val linked = customs.firstOrNull { it.id == linkedCustomId }
+                        row.addView(TextView(this).apply {
+                            text = if (linked != null) {
+                                "✅ Используется твой GPS-трек: ${linked.name} • ${linked.routePoints.size} точек • ${String.format(Locale.US, "%.1f", linked.lengthKm())} км"
+                            } else "⚠️ Привязанный маршрут не найден"
+                            textSize = 12f
+                            setTextColor(Color.parseColor("#80CBC4"))
+                        })
+                        val restore = Button(this).apply {
+                            text = "↩ Вернуть стандартную запись"
+                            setOnClickListener {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("Вернуть стандартный участок?")
+                                    .setMessage("Для ${zone.name} снова будут использоваться стандартные координаты. Твой GPS-трек останется в разделе «Мои записанные участки».")
+                                    .setPositiveButton("Вернуть") { _, _ ->
+                                        LatviaSpeedZones.restoreDefaultZone(this@MainActivity, zone.id)
+                                        showRadarRegistryDialog()
+                                    }
+                                    .setNegativeButton("Отмена", null)
+                                    .show()
+                            }
+                        }
+                        row.addView(restore)
+                    } else {
+                        val candidates = customs.map { custom ->
+                            val score = endpointMatchScore(zone, custom)
+                            Triple(custom, score.first, score.second)
+                        }.filter { it.third <= 6000.0 }
+                            .sortedBy { it.second }
+                        val linkButton = Button(this).apply {
+                            text = if (candidates.isEmpty()) "Выбрать мой GPS-трек" else "🔗 Найти / привязать мой GPS-трек (${candidates.size})"
+                            setOnClickListener {
+                                if (customs.isEmpty()) {
+                                    Toast.makeText(this@MainActivity, "Сначала запиши свой GPS-маршрут", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val options = customs.map { custom ->
+                                        val score = endpointMatchScore(zone, custom)
+                                        val isCandidate = score.second <= 6000.0
+                                        val marker = if (isCandidate) "✓ возможное совпадение" else "⚠ далеко от концов участка"
+                                        "${custom.name} • ${String.format(Locale.US, "%.1f", custom.lengthKm())} км • ${custom.routePoints.size} точек • $marker"
+                                    }.toTypedArray()
+                                    AlertDialog.Builder(this@MainActivity)
+                                        .setTitle("Выбери свой маршрут для ${zone.name}")
+                                        .setItems(options) { _, which ->
+                                            val selected = customs[which]
+                                            val score = endpointMatchScore(zone, selected)
+                                            val warning = if (score.second <= 6000.0) {
+                                                "Концы маршрутов близки (максимальное расхождение около ${(score.second / 1000.0).let { String.format(Locale.US, "%.1f", it) }} км)."
+                                            } else {
+                                                "Внимание: концы маршрутов отличаются более чем на 6 км. Проверь, что это действительно тот же участок."
+                                            }
+                                            AlertDialog.Builder(this@MainActivity)
+                                                .setTitle("Заменить стандартный трек?")
+                                                .setMessage("Стандартный участок: ${zone.name}\nТвой маршрут: ${selected.name}\nТвой GPS-трек: ${selected.routePoints.size} точек, ${String.format(Locale.US, "%.1f", selected.lengthKm())} км, лимит ${selected.limit} км/ч.\n\n$warning\n\nТвой маршрут останется в пользовательской базе. В автоматическом распознавании он заменит стандартную запись. Это действие можно отменить.")
+                                                .setPositiveButton("Заменить моим GPS-треком") { _, _ ->
+                                                    LatviaSpeedZones.replaceDefaultWithCustom(this@MainActivity, zone.id, selected.id)
+                                                    val updatedChecks = prefs.getStringSet("RADAR_VERIFIED_IDS", emptySet())?.toMutableSet() ?: mutableSetOf()
+                                                    updatedChecks.add(zone.id)
+                                                    updatedChecks.add(selected.id)
+                                                    prefs.edit().putStringSet("RADAR_VERIFIED_IDS", updatedChecks).apply()
+                                                    Toast.makeText(this@MainActivity, "Твой GPS-трек привязан к ${zone.name}", Toast.LENGTH_LONG).show()
+                                                    showRadarRegistryDialog()
+                                                }
+                                                .setNegativeButton("Отмена", null)
+                                                .show()
+                                        }
+                                        .setNegativeButton("Закрыть", null)
+                                        .show()
+                                }
+                            }
+                        }
+                        row.addView(linkButton)
+                    }
+                }
                 box.addView(row)
                 val line = View(this).apply {
                     setBackgroundColor(Color.parseColor("#44515F"))
