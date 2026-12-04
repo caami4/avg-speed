@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private lateinit var tvStatus: TextView
     private lateinit var tvLimitLabel: TextView
     private lateinit var btnToggle: Button
+    private var navAppsPickerDialog: AlertDialog? = null
 
     private var isTracking = false
     private var startTime = 0L
@@ -362,18 +363,18 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setPadding(0, 8, 0, 4)
         }
         val widgetStyleGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
+            orientation = RadioGroup.HORIZONTAL
             setPadding(0, 0, 0, 8)
         }
         val rbClassicWidget = RadioButton(this).apply {
             id = View.generateViewId()
             text = "Классический"
-            textSize = 14f
+            textSize = 13f
         }
         val rbNewWidget = RadioButton(this).apply {
             id = View.generateViewId()
             text = "Широкий"
-            textSize = 14f
+            textSize = 13f
         }
         widgetStyleGroup.addView(rbClassicWidget)
         widgetStyleGroup.addView(rbNewWidget)
@@ -796,7 +797,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         box.addView(option("Автоматический размер текста", "WIDGET_AUTO_TEXT_SIZE", true))
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
         AlertDialog.Builder(this)
-            .setTitle("🧩 Содержимое виджета")
+            .setTitle("🧩 Данные на виджете")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Готово", null)
             .setNeutralButton("По умолчанию") { _, _ ->
@@ -1014,6 +1015,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private fun showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
+        // Do not stack identical picker dialogs if the button is tapped repeatedly.
+        if (navAppsPickerDialog?.isShowing == true) return
+
         val pm = packageManager
         val installed = pm.getInstalledApplications(0)
             .filter { pm.getLaunchIntentForPackage(it.packageName) != null && it.packageName != packageName }
@@ -1029,7 +1033,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val currentSet = (prefs.getStringSet("NAV_PACKAGES", defaultSet) ?: defaultSet).toMutableSet()
         val checkedItems = BooleanArray(packages.size) { i -> packages[i] in currentSet }
 
-        AlertDialog.Builder(this)
+        navAppsPickerDialog = AlertDialog.Builder(this)
             .setTitle("Показывать виджет при запуске:")
             .setMultiChoiceItems(labels, checkedItems) { _, which, isChecked ->
                 if (isChecked) currentSet.add(packages[which]) else currentSet.remove(packages[which])
@@ -1039,7 +1043,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 Toast.makeText(this, "Выбрано программ: ${currentSet.size}", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .create()
+            .also { dialog ->
+                dialog.setOnDismissListener {
+                    if (navAppsPickerDialog === dialog) navAppsPickerDialog = null
+                }
+                dialog.show()
+            }
     }
 
         private fun showAudioSettingsDialog(prefs: android.content.SharedPreferences) {
