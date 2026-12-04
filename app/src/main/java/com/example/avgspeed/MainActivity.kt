@@ -424,17 +424,17 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         val tvAlphaLabel = TextView(this).apply {
-            text = "Непрозрачность: ${prefs.getInt("ALPHA", 90)}%"
+            text = "Прозрачность: ${100 - prefs.getInt("ALPHA", 90)}%"
             textSize = 13f
             setPadding(0, 14, 0, 4)
         }
         val seekAlpha = SeekBar(this).apply {
             max = 80
-            progress = (prefs.getInt("ALPHA", 90) - 20).coerceIn(0, 80)
+            progress = (100 - prefs.getInt("ALPHA", 90)).coerceIn(0, 80)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val al = p + 20
-                    tvAlphaLabel.text = "Непрозрачность: $al%"
+                    val al = 100 - p
+                    tvAlphaLabel.text = "Прозрачность: ${100 - al}%"
                     prefs.edit().putInt("ALPHA", al).apply()
                     if (fromUser) notifyWidgetUpdate()
                 }
@@ -1245,8 +1245,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
             ).apply { bottomMargin = 12 }
         }
 
-        val btnA = largeRecordButton("📍 НАЧАТЬ ЗАПИСЬ (ТОЧКА А)", "#167C45")
-        val btnB = largeRecordButton("🏁 ЗАВЕРШИТЬ ЗАПИСЬ (ТОЧКА Б)", "#245EA8")
+        val btnA = largeRecordButton("📍 СТАРТ (ТОЧКА А)", "#167C45")
+        val btnB = largeRecordButton("🏁 ФИНИШ (ТОЧКА Б)", "#245EA8")
         btnA.setOnClickListener {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions()
