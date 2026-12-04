@@ -659,7 +659,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     if (LatviaSpeedZones.getMergedCustomId(this@MainActivity, standard.id) != null) return@forEach
                     customs.filter { it.routePoints.size >= 2 }.forEach { custom ->
                         val score = endpointMatchScore(standard, custom)
-                        if (score.second <= 3000.0) matches.add(Triple(standard, custom, score.second))
+                        if (score.second <= 4000.0) matches.add(Triple(standard, custom, score.second))
                     }
                 }
                 if (matches.isEmpty()) {
