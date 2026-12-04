@@ -2,6 +2,7 @@ package com.example.avgspeed
 
 import android.content.Context
 import android.location.Location
+import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,6 +39,25 @@ data class ActiveZonePass(
 )
 
 object LatviaSpeedZones {
+
+    private data class IndexedZone(
+        val zone: SpeedZone,
+        val minLat: Double,
+        val maxLat: Double,
+        val minLon: Double,
+        val maxLon: Double
+    )
+
+    private data class RouteProjection(
+        val distanceMeters: Float,
+        val bearingDegrees: Float
+    )
+
+    @Volatile private var cacheInitialized = false
+    private var cachedCustomRaw = ""
+    private var cachedMergedRaw = ""
+    private var cachedAllZones: List<SpeedZone> = emptyList()
+    private var cachedIndexedZones: List<IndexedZone> = emptyList()
 
     val defaultZones = listOf(
         SpeedZone("A7_1", "A7: Ķekava – Iecava", 56.7865, 24.2348, 56.6472, 24.2051, 90),
@@ -155,7 +175,16 @@ object LatviaSpeedZones {
             .edit().putString("ZONE_MERGED_DEFAULTS_JSON", obj.toString()).apply()
     }
 
+    @Synchronized
     fun getAllZones(ctx: Context): List<SpeedZone> {
+        val prefs = ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val customRaw = prefs.getString("CUSTOM_ZONES_JSON", "[]") ?: "[]"
+        val mergedRaw = prefs.getString("ZONE_MERGED_DEFAULTS_JSON", "{}") ?: "{}"
+
+        if (cacheInitialized && customRaw == cachedCustomRaw && mergedRaw == cachedMergedRaw) {
+            return cachedAllZones
+        }
+
         val customs = getCustomZones(ctx)
         val merged = getMergedZoneIds(ctx)
         val linkedCustomIds = merged.values.toSet()
@@ -169,7 +198,23 @@ object LatviaSpeedZones {
                 limit = custom.limit
             )
         }
-        return standaloneCustoms + effectiveDefaults
+
+        val zones = standaloneCustoms + effectiveDefaults
+        cachedIndexedZones = zones.mapNotNull { zone ->
+            if (zone.routePoints.size < 2) return@mapNotNull null
+            IndexedZone(
+                zone = zone,
+                minLat = zone.routePoints.minOf { it.lat },
+                maxLat = zone.routePoints.maxOf { it.lat },
+                minLon = zone.routePoints.minOf { it.lon },
+                maxLon = zone.routePoints.maxOf { it.lon }
+            )
+        }
+        cachedCustomRaw = customRaw
+        cachedMergedRaw = mergedRaw
+        cachedAllZones = zones
+        cacheInitialized = true
+        return cachedAllZones
     }
 
     fun addCustomZone(ctx: Context, zone: SpeedZone) {
@@ -198,11 +243,30 @@ object LatviaSpeedZones {
         return res[0]
     }
 
-    private fun distanceToRouteMeters(lat: Double, lon: Double, points: List<GeoPoint>): Float {
-        if (points.size < 2) return Float.MAX_VALUE
+    private fun bearingBetween(a: GeoPoint, b: GeoPoint): Float {
+        val lat1 = Math.toRadians(a.lat)
+        val lat2 = Math.toRadians(b.lat)
+        val deltaLon = Math.toRadians(b.lon - a.lon)
+        val y = kotlin.math.sin(deltaLon) * kotlin.math.cos(lat2)
+        val x = kotlin.math.cos(lat1) * kotlin.math.sin(lat2) -
+            kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(deltaLon)
+        return ((Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0).toFloat()
+    }
+
+    private fun normalizeBearing(value: Float): Float = (value % 360f + 360f) % 360f
+
+    private fun bearingDifference(first: Float, second: Float): Float {
+        val difference = kotlin.math.abs(normalizeBearing(first) - normalizeBearing(second))
+        return minOf(difference, 360f - difference)
+    }
+
+    private fun projectToRoute(lat: Double, lon: Double, points: List<GeoPoint>): RouteProjection? {
+        if (points.size < 2) return null
         val metersPerLat = 111320.0
-        val metersPerLon = 111320.0 * kotlin.math.cos(Math.toRadians(lat))
-        var best = Double.MAX_VALUE
+        val metersPerLon = 111320.0 * kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+        var bestDistanceSquared = Double.MAX_VALUE
+        var bestBearing = 0f
+
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
@@ -212,32 +276,123 @@ object LatviaSpeedZones {
             val by = (b.lat - lat) * metersPerLat
             val dx = bx - ax
             val dy = by - ay
-            val denom = dx * dx + dy * dy
-            val t = if (denom <= 0.001) 0.0 else ((-ax * dx - ay * dy) / denom).coerceIn(0.0, 1.0)
-            val px = ax + t * dx
-            val py = ay + t * dy
-            best = minOf(best, kotlin.math.sqrt(px * px + py * py))
+            val denominator = dx * dx + dy * dy
+            if (denominator < 0.01) continue
+            val t = ((-ax * dx - ay * dy) / denominator).coerceIn(0.0, 1.0)
+            val projectedX = ax + t * dx
+            val projectedY = ay + t * dy
+            val distanceSquared = projectedX * projectedX + projectedY * projectedY
+            if (distanceSquared < bestDistanceSquared) {
+                bestDistanceSquared = distanceSquared
+                bestBearing = bearingBetween(a, b)
+            }
         }
-        return best.toFloat()
+
+        if (bestDistanceSquared == Double.MAX_VALUE) return null
+        return RouteProjection(kotlin.math.sqrt(bestDistanceSquared).toFloat(), bestBearing)
+    }
+
+    private fun distanceToRouteMeters(lat: Double, lon: Double, points: List<GeoPoint>): Float {
+        return projectToRoute(lat, lon, points)?.distanceMeters ?: Float.MAX_VALUE
     }
 
     fun isLocationOnRecordedRoute(zone: SpeedZone, lat: Double, lon: Double, corridorMeters: Float = 45f): Boolean {
-        return zone.routePoints.size < 2 || distanceToRouteMeters(lat, lon, zone.routePoints) <= corridorMeters
+        return zone.routePoints.size >= 2 &&
+            distanceToRouteMeters(lat, lon, zone.routePoints) <= corridorMeters
     }
 
-    fun checkGateEntry(ctx: Context, lat: Double, lon: Double, radiusMeters: Float = 130f, ignoredZoneId: String? = null): ActiveZonePass? {
-        for (z in getAllZones(ctx)) {
-            // Automatic activation requires a recorded road polyline. Endpoint-only legacy
-            // entries are intentionally excluded to avoid triggering on parallel roads.
-            if (z.routePoints.size < 2 || z.id == ignoredZoneId) continue
-            val onRecordedRoad = distanceToRouteMeters(lat, lon, z.routePoints) <= 45f
-            if (onRecordedRoad && distanceMeters(lat, lon, z.latA, z.lonA) <= radiusMeters) {
-                return ActiveZonePass(z, z.latB, z.lonB, "${z.name} (→)")
-            }
-            if (onRecordedRoad && distanceMeters(lat, lon, z.latB, z.lonB) <= radiusMeters) {
-                return ActiveZonePass(z, z.latA, z.lonA, "${z.name} (←)")
-            }
+    private fun isInsideRouteBounds(indexed: IndexedZone, lat: Double, lon: Double, padMeters: Float): Boolean {
+        val latPad = padMeters / 111320.0
+        val cosLat = kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.20)
+        val lonPad = padMeters / (111320.0 * cosLat)
+        return lat >= indexed.minLat - latPad && lat <= indexed.maxLat + latPad &&
+            lon >= indexed.minLon - lonPad && lon <= indexed.maxLon + lonPad
+    }
+
+    private fun hasReliableHeading(location: Location): Boolean {
+        if (!location.hasBearing() || !location.hasSpeed() || location.speed < 3.0f) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            location.hasBearingAccuracy()) {
+            location.bearingAccuracyDegrees <= 50f
+        } else {
+            true
         }
-        return null
+    }
+
+    fun checkGateEntry(
+        ctx: Context,
+        location: Location,
+        radiusMeters: Float = 130f,
+        ignoredZoneId: String? = null
+    ): ActiveZonePass? {
+        val lat = location.latitude
+        val lon = location.longitude
+        val headingReliable = hasReliableHeading(location)
+        val vehicleBearing = if (headingReliable) location.bearing else 0f
+        val candidates = mutableListOf<Pair<Double, ActiveZonePass>>()
+
+        for (indexed in cachedIndexedZonesFor(ctx)) {
+            val zone = indexed.zone
+            if (zone.id == ignoredZoneId || !isInsideRouteBounds(indexed, lat, lon, radiusMeters + 55f)) continue
+
+            val projection = projectToRoute(lat, lon, zone.routePoints) ?: continue
+            if (projection.distanceMeters > 45f) continue
+
+            val first = zone.routePoints.first()
+            val last = zone.routePoints.last()
+            val routeStartsAtA = distanceMeters(first.lat, first.lon, zone.latA, zone.lonA) <=
+                distanceMeters(last.lat, last.lon, zone.latA, zone.lonA)
+            val routeBearingAtoB = if (routeStartsAtA) projection.bearingDegrees
+                else normalizeBearing(projection.bearingDegrees + 180f)
+            val routeBearingBtoA = normalizeBearing(routeBearingAtoB + 180f)
+
+            fun addCandidate(startAtA: Boolean) {
+                val startLat = if (startAtA) zone.latA else zone.latB
+                val startLon = if (startAtA) zone.lonA else zone.lonB
+                val targetLat = if (startAtA) zone.latB else zone.latA
+                val targetLon = if (startAtA) zone.lonB else zone.lonA
+                val startDistance = distanceMeters(lat, lon, startLat, startLon)
+                if (startDistance > radiusMeters) return
+
+                val expectedBearing = if (startAtA) routeBearingAtoB else routeBearingBtoA
+                val headingGap = if (headingReliable) bearingDifference(vehicleBearing, expectedBearing) else 0f
+                // Ignore a clearly opposite heading, but do not block activation when GPS
+                // cannot yet provide a trustworthy course at low speed.
+                if (headingReliable && headingGap > 85f) return
+
+                val direction = if (startAtA) "→" else "←"
+                val pass = ActiveZonePass(zone, targetLat, targetLon, "${zone.name} ($direction)")
+                val score = startDistance.toDouble() +
+                    projection.distanceMeters * 1.5 +
+                    if (headingReliable) headingGap * 0.35 else 0.0
+                candidates.add(score to pass)
+            }
+
+            addCandidate(startAtA = true)
+            addCandidate(startAtA = false)
+        }
+
+        return candidates.minByOrNull { it.first }?.second
+    }
+
+    // Compatibility overload for callers that only have coordinates and no course.
+    fun checkGateEntry(
+        ctx: Context,
+        lat: Double,
+        lon: Double,
+        radiusMeters: Float = 130f,
+        ignoredZoneId: String? = null
+    ): ActiveZonePass? {
+        val location = Location("AvgSpeed").apply {
+            latitude = lat
+            longitude = lon
+        }
+        return checkGateEntry(ctx, location, radiusMeters, ignoredZoneId)
+    }
+
+    @Synchronized
+    private fun cachedIndexedZonesFor(ctx: Context): List<IndexedZone> {
+        getAllZones(ctx)
+        return cachedIndexedZones
     }
 }
