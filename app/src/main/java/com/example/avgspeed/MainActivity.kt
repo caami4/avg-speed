@@ -355,6 +355,35 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setPadding(40, 24, 40, 16)
         }
 
+        val widgetStyleLabel = TextView(this).apply {
+            text = "Вариант виджета"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 8, 0, 4)
+        }
+        val widgetStyleGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            setPadding(0, 0, 0, 8)
+        }
+        val rbClassicWidget = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Обычный — нынешний вид"
+            textSize = 14f
+        }
+        val rbNewWidget = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Новый — широкий информационный"
+            textSize = 14f
+        }
+        widgetStyleGroup.addView(rbClassicWidget)
+        widgetStyleGroup.addView(rbNewWidget)
+        val isNewWidget = prefs.getBoolean("WIDGET_STYLE_NEW", false)
+        if (isNewWidget) rbNewWidget.isChecked = true else rbClassicWidget.isChecked = true
+        widgetStyleGroup.setOnCheckedChangeListener { _, checkedId ->
+            prefs.edit().putBoolean("WIDGET_STYLE_NEW", checkedId == rbNewWidget.id).apply()
+            notifyWidgetUpdate()
+        }
+
         val radioGroup = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
             gravity = Gravity.CENTER
@@ -567,6 +596,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         listOf(
             tvNavHideDelay, seekNavHideDelay,
+            widgetStyleLabel, widgetStyleGroup,
             radioGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha,
             customRow, swYellow, swAutoReset, swLatviaZones,
             swAutoNavWidget, btnChooseNavApps, btnWidgetContent, btnAudio, btnAppearance, btnAbout
