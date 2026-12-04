@@ -124,17 +124,17 @@ class NavAccessibilityService : AccessibilityService() {
             val overlayAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                 Settings.canDrawOverlays(this)
             if (!manuallyClosed && overlayAllowed) {
-                if (FloatingService.isRunning) {
-                    startService(Intent(this, FloatingService::class.java).apply {
-                        action = "SHOW_WIDGET"
-                    })
+                // Do not trust the static isRunning flag here: Android may
+                // recreate the service after stopping its process while the
+                // accessibility service remains alive. Always send SHOW_WIDGET
+                // so a fresh service initializes itself and then displays.
+                val serviceIntent = Intent(this, FloatingService::class.java).apply {
+                    action = "SHOW_WIDGET"
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent)
                 } else {
-                    val serviceIntent = Intent(this, FloatingService::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(serviceIntent)
-                    } else {
-                        startService(serviceIntent)
-                    }
+                    startService(serviceIntent)
                 }
             }
             return
