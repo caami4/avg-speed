@@ -237,10 +237,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val btnSettings = makeMainCardBtn("⚙️ НАСТРОЙКИ", 1f, rMargin = 5).apply {
             setOnClickListener { showSettingsDialog(prefs) }
         }
-        val btnQuickZones = makeMainCardBtn("📍 МОИ УЧАСТКИ", 1f, rMargin = 5, lMargin = 5).apply {
+        val btnQuickZones = makeMainCardBtn("📍 УЧАСТКИ", 1f, rMargin = 5, lMargin = 5).apply {
             setOnClickListener { showZoneCalibrateDialog() }
         }
-        val btnHistory = makeMainCardBtn("📊 ИСТОРИЯ ЗАМЕРОВ", 1f, lMargin = 5).apply {
+        val btnHistory = makeMainCardBtn("📊 ИСТОРИЯ", 1f, lMargin = 5).apply {
             setOnClickListener { showHistoryDialog(prefs) }
         }
         bottomRow.addView(btnSettings)
@@ -386,7 +386,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         val tvSizeLabel = TextView(this).apply {
-            text = "Размер виджета: ${prefs.getInt("SIZE", 110)} (условные единицы)"
+            text = "Размер виджета: ${prefs.getInt("SIZE", 110)}"
             textSize = 13f
             setPadding(0, 16, 0, 4)
         }
@@ -403,6 +403,24 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
+        }
+
+        val sizeRangeLabels = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            val smaller = TextView(this@MainActivity).apply {
+                text = "Меньше"
+                textSize = 11f
+                setTextColor(Color.GRAY)
+            }
+            val larger = TextView(this@MainActivity).apply {
+                text = "Больше"
+                textSize = 11f
+                setTextColor(Color.GRAY)
+                gravity = android.view.Gravity.END
+            }
+            addView(smaller, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(larger, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
 
         val tvAlphaLabel = TextView(this).apply {
@@ -594,7 +612,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         listOf(swAutoNavWidget, tvNavHideDelay, seekNavHideDelay, btnChooseNavApps).forEach { box.addView(it) }
 
         addSettingsSection("ВНЕШНИЙ ВИД ВИДЖЕТА")
-        listOf(widgetStyleLabel, widgetStyleGroup, tvSizeLabel, seekSize, tvAlphaLabel, seekAlpha).forEach { box.addView(it) }
+        listOf(widgetStyleLabel, widgetStyleGroup, tvSizeLabel, seekSize, sizeRangeLabels, tvAlphaLabel, seekAlpha).forEach { box.addView(it) }
 
         addSettingsSection("КОНТРОЛЬ СКОРОСТИ")
         listOf(customRow, swYellow, swLatviaZones).forEach { box.addView(it) }
