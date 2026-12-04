@@ -115,8 +115,61 @@ object LatviaSpeedZones {
         prefs.edit().putString("CUSTOM_ZONES_JSON", arr.toString()).apply()
     }
 
+    private fun getMergedZoneIds(ctx: Context): Map<String, String> {
+        val raw = ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+            .getString("ZONE_MERGED_DEFAULTS_JSON", "{}") ?: "{}"
+        val result = mutableMapOf<String, String>()
+        try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val customId = obj.optString(key, "")
+                if (customId.isNotBlank()) result[key] = customId
+            }
+        } catch (_: Exception) {}
+        return result
+    }
+
+    fun getMergedCustomId(ctx: Context, defaultZoneId: String): String? =
+        getMergedZoneIds(ctx)[defaultZoneId]
+
+    fun replaceDefaultWithCustom(ctx: Context, defaultZoneId: String, customZoneId: String) {
+        val defaultExists = defaultZones.any { it.id == defaultZoneId }
+        val customExists = getCustomZones(ctx).any { it.id == customZoneId && it.routePoints.size >= 2 }
+        if (!defaultExists || !customExists) return
+        val merged = getMergedZoneIds(ctx).toMutableMap()
+        merged[defaultZoneId] = customZoneId
+        val obj = JSONObject()
+        merged.forEach { (key, value) -> obj.put(key, value) }
+        ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+            .edit().putString("ZONE_MERGED_DEFAULTS_JSON", obj.toString()).apply()
+    }
+
+    fun restoreDefaultZone(ctx: Context, defaultZoneId: String) {
+        val merged = getMergedZoneIds(ctx).toMutableMap()
+        merged.remove(defaultZoneId)
+        val obj = JSONObject()
+        merged.forEach { (key, value) -> obj.put(key, value) }
+        ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+            .edit().putString("ZONE_MERGED_DEFAULTS_JSON", obj.toString()).apply()
+    }
+
     fun getAllZones(ctx: Context): List<SpeedZone> {
-        return getCustomZones(ctx) + defaultZones
+        val customs = getCustomZones(ctx)
+        val merged = getMergedZoneIds(ctx)
+        val linkedCustomIds = merged.values.toSet()
+        val standaloneCustoms = customs.filterNot { linkedCustomIds.contains(it.id) }
+        val effectiveDefaults = defaultZones.map { standard ->
+            val customId = merged[standard.id]
+            val custom = customs.firstOrNull { it.id == customId && it.routePoints.size >= 2 }
+            if (custom == null) standard else custom.copy(
+                id = standard.id,
+                name = standard.name,
+                limit = custom.limit
+            )
+        }
+        return standaloneCustoms + effectiveDefaults
     }
 
     fun addCustomZone(ctx: Context, zone: SpeedZone) {
