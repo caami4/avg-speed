@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.MotionEvent
@@ -89,6 +90,7 @@ class FloatingService : Service() {
     private var totalDistance = 0f
     private var currentSpeedKmh = 0
     private var lastLocation: Location? = null
+    private var lastProcessedLocation: Location? = null
     private var lastMoveTime = 0L
     private var lastVoiceTime = 0L
     private var isRecordingZoneTrack = false
@@ -150,11 +152,44 @@ class FloatingService : Service() {
         }
     }
 
+    /**
+     * Accept only fresh, reasonably accurate GPS fixes and reject impossible jumps.
+     * This one gate protects manual distance, zone progress, and recorded polylines.
+     */
+    private fun isUsableGpsFix(location: Location): Boolean {
+        if (location.accuracy > 45f) return false
+
+        val nowElapsed = SystemClock.elapsedRealtimeNanos()
+        val fixElapsed = location.elapsedRealtimeNanos
+        if (fixElapsed <= 0L || nowElapsed - fixElapsed > 15_000_000_000L ||
+            fixElapsed - nowElapsed > 2_000_000_000L) return false
+
+        if (location.hasSpeed() && location.speed > 65f) return false
+
+        val previous = lastProcessedLocation
+        if (previous != null) {
+            val deltaNanos = fixElapsed - previous.elapsedRealtimeNanos
+            if (deltaNanos <= 0L) return false
+            val deltaSeconds = deltaNanos / 1_000_000_000.0
+            // A long gap starts a fresh segment; never measure across an app pause.
+            if (deltaSeconds <= 15.0) {
+                val distance = previous.distanceTo(location)
+                val accuracyAllowance = previous.accuracy.coerceAtMost(25f) +
+                    location.accuracy.coerceAtMost(25f)
+                val maximumPlausible = maxOf(80f, deltaSeconds.toFloat() * 65f + accuracyAllowance)
+                if (distance > maximumPlausible) return false
+            }
+        }
+
+        lastProcessedLocation = Location(location)
+        return true
+    }
+
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             if (!isTracking && !useLatviaZones && !isRecordingZoneTrack) return
             for (location in result.locations) {
-                if (location.accuracy > 45f) continue
+                if (!isUsableGpsFix(location)) continue
                 if (location.hasSpeed()) {
                     currentSpeedKmh = (location.speed * 3.6f).toInt()
                 }
@@ -219,7 +254,7 @@ class FloatingService : Service() {
                 }
             } else null
             val entered = LatviaSpeedZones.checkGateEntry(
-                this, loc.latitude, loc.longitude, 80f, ignoredZoneId
+                this, loc, 80f, ignoredZoneId
             )
  if (entered != null) {
                 activePass = entered
