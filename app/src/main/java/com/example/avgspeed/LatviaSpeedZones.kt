@@ -62,6 +62,11 @@ object LatviaSpeedZones {
     private var cachedAllZones: List<SpeedZone> = emptyList()
     private var cachedIndexedZones: List<IndexedZone> = emptyList()
 
+    // Custom GPS routes can contain thousands of points. Registry rendering asks
+    // for merged IDs repeatedly, so parse the persisted JSON only when it changes.
+    @Volatile private var cachedCustomZonesRaw: String? = null
+    @Volatile private var cachedCustomZones: List<SpeedZone> = emptyList()
+
     val defaultZones = listOf(
         // Existing known routes retain their IDs so stored GPS links remain intact.
         SpeedZone("A7_1", "A7: Tilderi – Iecava", 56.7865, 24.2348, 56.6472, 24.2051, 90, publishedLengthKm = 14.8f),
@@ -105,9 +110,11 @@ object LatviaSpeedZones {
 
     )
 
+    @Synchronized
     fun getCustomZones(ctx: Context): MutableList<SpeedZone> {
         val prefs = ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        val raw = prefs.getString("CUSTOM_ZONES_JSON", null) ?: return mutableListOf()
+        val raw = prefs.getString("CUSTOM_ZONES_JSON", null) ?: "[]"
+        if (cachedCustomZonesRaw == raw) return cachedCustomZones.toMutableList()
         val list = mutableListOf<SpeedZone>()
         try {
             val arr = JSONArray(raw)
@@ -134,7 +141,9 @@ object LatviaSpeedZones {
                 )
             }
         } catch (_: Exception) {}
-        return list
+        cachedCustomZones = list.toList()
+        cachedCustomZonesRaw = raw
+        return cachedCustomZones.toMutableList()
     }
 
     private fun saveCustomZones(ctx: Context, list: List<SpeedZone>) {
