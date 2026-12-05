@@ -16,10 +16,13 @@ data class SpeedZone(
     val latB: Double,
     val lonB: Double,
     val limit: Int,
-    val routePoints: List<GeoPoint> = emptyList()
+    val routePoints: List<GeoPoint> = emptyList(),
+    val publishedLengthKm: Float? = null
 ) {
     fun lengthKm(): Float {
-        if (routePoints.size < 2) return LatviaSpeedZones.distanceMeters(latA, lonA, latB, lonB) / 1000f
+        if (routePoints.size < 2) return publishedLengthKm
+            ?: if (latA == 0.0 && lonA == 0.0 && latB == 0.0 && lonB == 0.0) 0f
+            else LatviaSpeedZones.distanceMeters(latA, lonA, latB, lonB) / 1000f
         var meters = 0f
         for (i in 1 until routePoints.size) {
             meters += LatviaSpeedZones.distanceMeters(
@@ -60,27 +63,49 @@ object LatviaSpeedZones {
     private var cachedIndexedZones: List<IndexedZone> = emptyList()
 
     val defaultZones = listOf(
-        SpeedZone("A7_1", "A7: Ķekava – Iecava", 56.7865, 24.2348, 56.6472, 24.2051, 90),
-        SpeedZone("A5_1", "A5: Stūnīši – Jaunmārupe", 56.8588, 24.0612, 56.8935, 23.9885, 90),
-        SpeedZone("A5_2", "A5: Misas kanāls – Virši", 56.8260, 24.1980, 56.8485, 24.1040, 90),
-        SpeedZone("A4_1", "A4: P4 – Mazā Jugla", 56.9520, 24.3310, 56.9185, 24.3420, 90),
-        SpeedZone("A4_2", "A4: P5 – Daugavpils šos.", 56.9130, 24.3435, 56.8660, 24.3480, 90),
-        SpeedZone("A1_1", "A1: Lilaste – Gauja", 57.1528, 24.3165, 57.2075, 24.3642, 90),
-        SpeedZone("A1_2", "A1: Vitrupe – Svētciems", 57.6485, 24.3790, 57.7180, 24.3645, 90),
-        SpeedZone("A2_1", "A2: Sigulda – Augšlīgatne", 57.1488, 24.8895, 57.1985, 25.0020, 90),
-        SpeedZone("A2_2", "A2: Ieriķi – P20 (Cēsis)", 57.2080, 25.1580, 57.2245, 25.2350, 90),
-        SpeedZone("A3_1", "A3: Straupe – Plācis", 57.3380, 24.9420, 57.3580, 24.9750, 90),
-        SpeedZone("A3_2", "A3: Stalbe – Rubene", 57.3720, 25.0310, 57.4650, 25.2180, 90),
-        SpeedZone("A6_1", "A6: Dzelmes – Uplejas", 56.6780, 24.9650, 56.6350, 25.1380, 90),
-        SpeedZone("A6_2", "A6: Koknese – Aizkraukle", 56.6420, 25.3850, 56.6250, 25.5950, 90),
-        SpeedZone("A6_3", "A6: Pļaviņas – Krustpils", 56.6150, 25.7420, 56.5480, 25.8450, 90),
-        SpeedZone("A8_1", "A8: Eleja – LT robeža", 56.4850, 23.6980, 56.3320, 23.6050, 90),
-        SpeedZone("A9_1", "A9: 10.km – Kaģi", 56.9210, 23.8650, 56.8850, 23.6820, 90),
-        SpeedZone("A9_2", "A9: Tīreļi – Kalnciems", 56.8680, 23.6350, 56.8010, 23.5120, 90),
-        SpeedZone("A9_3", "A9: Blīdene – Brocēni", 56.6650, 22.7120, 56.6690, 22.5250, 90),
-        SpeedZone("A10_1", "A10: Kūdra – Smārde", 56.9485, 23.5410, 56.9540, 23.4320, 90),
-        SpeedZone("A10_2", "A10: Tukums apvedceļš", 56.9520, 23.1850, 56.9680, 23.1120, 90),
-        SpeedZone("P80_1", "P80: Tīnūži – Ziediņi", 56.8185, 24.5950, 56.8240, 24.6150, 90)
+        // Existing known routes retain their IDs so stored GPS links remain intact.
+        SpeedZone("A7_1", "A7: Tilderi – Iecava", 56.7865, 24.2348, 56.6472, 24.2051, 90, publishedLengthKm = 14.8f),
+        SpeedZone("A5_1", "A5: Stūnīši – Jaunmārupe", 56.8588, 24.0612, 56.8935, 23.9885, 90, publishedLengthKm = 5.5f),
+        SpeedZone("A5_2", "A5: Misas kanāls – Virši", 56.8260, 24.1980, 56.8485, 24.1040, 90, publishedLengthKm = 5.9f),
+        SpeedZone("A4_1", "A4: P4 – Mazā Jugla", 56.9520, 24.3310, 56.9185, 24.3420, 90, publishedLengthKm = 3.8f),
+        SpeedZone("A4_2", "A4: P5 – A6 pārvads", 56.9130, 24.3435, 56.8660, 24.3480, 90, publishedLengthKm = 5.4f),
+        SpeedZone("A1_1", "A1: Siguļi – Lilaste", 57.1528, 24.3165, 57.2075, 24.3642, 90, publishedLengthKm = 6.0f),
+        SpeedZone("A1_2", "A1: Vitrupe – Svētciems", 57.6485, 24.3790, 57.7180, 24.3645, 90, publishedLengthKm = 6.5f),
+        SpeedZone("A2_1", "A2: Sigulda – Augšlīgatne", 57.1488, 24.8895, 57.1985, 25.0020, 90, publishedLengthKm = 7.8f),
+        SpeedZone("A2_2", "A2: Ieriķi – P20", 57.2080, 25.1580, 57.2245, 25.2350, 90, publishedLengthKm = 4.7f),
+        SpeedZone("A3_1", "A3: Līčupe – Stalbe", 57.3380, 24.9420, 57.3580, 24.9750, 90, publishedLengthKm = 15.5f),
+        SpeedZone("A3_2", "A3: Stalbe – Rubene", 57.3720, 25.0310, 57.4650, 25.2180, 90, publishedLengthKm = 15.5f),
+        SpeedZone("A6_1", "A6: Dzelmes – Uplejas", 56.6780, 24.9650, 56.6350, 25.1380, 90, publishedLengthKm = 10.9f),
+        SpeedZone("A6_2", "A6: Koknese – Stukmaņi", 56.6420, 25.3850, 56.6250, 25.5950, 90, publishedLengthKm = 13.6f),
+        SpeedZone("A6_3", "A6: Krustpils – Stūrnieki", 56.6150, 25.7420, 56.5480, 25.8450, 90, publishedLengthKm = 5.7f),
+        SpeedZone("A8_1", "A8: Spodras – Eleja", 56.4850, 23.6980, 56.3320, 23.6050, 90, publishedLengthKm = 19.2f),
+        SpeedZone("A9_1", "A9: 10. km – Kaģi", 56.9210, 23.8650, 56.8850, 23.6820, 90, publishedLengthKm = 13.2f),
+        SpeedZone("A9_2", "A9: Kalnciema pagrieziens – P98", 56.8680, 23.6350, 56.8010, 23.5120, 90, publishedLengthKm = 13.6f),
+        SpeedZone("A9_3", "A9: Blīdene – Brocēni", 56.6650, 22.7120, 56.6690, 22.5250, 90, publishedLengthKm = 13.6f),
+        SpeedZone("A10_1", "A10: Tīreļu taka – Smārde", 56.9485, 23.5410, 56.9540, 23.4320, 90, publishedLengthKm = 7.4f),
+        SpeedZone("A10_2", "A10: Tukuma apļi", 56.9520, 23.1850, 56.9680, 23.1120, 90, publishedLengthKm = 4.6f),
+        SpeedZone("P80_1", "P80: Tīnūži – Ziediņi", 56.8185, 24.5950, 56.8240, 24.6150, 90, publishedLengthKm = 1.3f),
+
+        // New catalogue entries: published lengths are known, exact gate coordinates
+        // will be learned from the user's GPS recordings. Zero coordinates are inert:
+        // zones without routePoints are never indexed for automatic recognition.
+        SpeedZone("A2_3", "A2: Bērzkrogs – Smiltenes aplis", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 30.9f),
+        SpeedZone("A9_4", "A9: Apšupe – Tiltiņi", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 17.6f),
+        SpeedZone("A4_3", "A4: Baltezers – Saulkalne (P4 – Mazā Jugla)", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 3.8f),
+        SpeedZone("A4_4", "A4: Baltezers – Saulkalne (P5 – A6)", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.4f),
+        SpeedZone("P80_2", "P80: P32 – Kokneses aplis", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 19.2f),
+        SpeedZone("A12_1", "A12: Varakļāni – Kristceļi", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 7.6f),
+        SpeedZone("A12_2", "A12: Greiškāni – A12 108. km", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 1.8f),
+        SpeedZone("P128_1", "P128: Ragaciems – Klapkalnciems", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.8f),
+        SpeedZone("P30_1", "P30: Jaunkleķeri – Krustakrogs", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 6.9f),
+        SpeedZone("A6_4", "A6: Pļaviņas – Aiviekstes tilts – Banderi", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.7f),
+        SpeedZone("A9_5", "A9: Tebra – Kazdanga – Cildi – Silkalni", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 12.4f),
+        SpeedZone("A10_3", "A10: Varkaļi – Spuņciems", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 6.7f),
+        SpeedZone("A10_4", "A10: Gulbju ezers – Usma", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.8f),
+        SpeedZone("A13_1", "A13: Kovališki – Rušeņica", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 6.8f),
+        SpeedZone("P128_2", "P128: Ragaciems – Klapkalnciems (Tavs Auto catalog)", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.8f),
+        SpeedZone("ANNE_JAUN", "Annenieki – Jaunbērze", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 17.7f),
+        SpeedZone("P128_RAG_KLAP", "P128: Ragaciems – Klapkalnciems (confirmed active)", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.8f)
     )
 
     fun getCustomZones(ctx: Context): MutableList<SpeedZone> {
