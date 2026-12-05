@@ -22,6 +22,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -463,12 +464,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
             )
         }
 
-        dialog.findViewById<TextView>(android.R.id.alertTitle)?.apply {
+        dialog.window?.decorView?.findViewById<TextView>(android.R.id.alertTitle)?.apply {
             setTextColor(Color.WHITE)
             textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
         }
-        dialog.findViewById<TextView>(android.R.id.message)?.apply {
+        dialog.window?.decorView?.findViewById<TextView>(android.R.id.message)?.apply {
             setTextColor(Color.parseColor("#CBD5E1"))
             textSize = 14f
         }
@@ -2316,7 +2317,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     Toast.makeText(this, "Участок сохранён в базе", Toast.LENGTH_LONG).show()
                 }
                 .setNegativeButton("Отмена", null)
-                .show()
+                .showStyled()
         }
 
         val backupRow = LinearLayout(this).apply {
@@ -2436,7 +2437,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 Toast.makeText(this@MainActivity, "Участок обновлён", Toast.LENGTH_SHORT).show()
                             }
                             .setNegativeButton("Отмена", null)
-                            .show()
+                            .showStyled()
                     }
                 }
                 val delete = Button(this).apply {
