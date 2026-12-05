@@ -77,6 +77,37 @@ class FloatingService : Service() {
         }
     }
 
+    /**
+     * GPS is needed while the widget is visible for automatic zone detection,
+     * or while a manual measurement / track recording is active.
+     */
+    private fun refreshLocationUpdates() {
+        if (!::fusedClient.isInitialized) return
+
+        val widgetVisible = ::rootContainer.isInitialized && rootContainer.parent != null
+        val shouldListen = isTracking || isRecordingZoneTrack || (useLatviaZones && widgetVisible)
+
+        if (!shouldListen) {
+            if (gpsUpdatesRequested) {
+                fusedClient.removeLocationUpdates(locationCallback)
+                gpsUpdatesRequested = false
+            }
+            return
+        }
+
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+
+        if (!gpsUpdatesRequested) {
+            val interval = if (isTracking || isRecordingZoneTrack) 1000L else 1500L
+            val minInterval = if (isTracking || isRecordingZoneTrack) 500L else 1000L
+            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, interval)
+                .setMinUpdateIntervalMillis(minInterval)
+                .build()
+            fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+            gpsUpdatesRequested = true
+        }
+    }
+
     private var isCircle = true
     private var widgetSizeDp = 110
     private var widgetAlphaPct = 90
@@ -91,6 +122,7 @@ class FloatingService : Service() {
     private var currentSpeedKmh = 0
     private var lastLocation: Location? = null
     private var lastProcessedLocation: Location? = null
+    private var gpsUpdatesRequested = false
     private var lastMoveTime = 0L
     private var lastVoiceTime = 0L
     private var isRecordingZoneTrack = false
@@ -364,10 +396,7 @@ class FloatingService : Service() {
         prefs.edit().putString("ZONE_TRACK_POINTS", "[]").putBoolean("ZONE_TRACK_RECORDING", true).apply()
         isRecordingZoneTrack = true
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-                .setMinUpdateIntervalMillis(750L)
-                .build()
-            fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+            refreshLocationUpdates()
         }
         Toast.makeText(this, "Запись GPS-трека началась", Toast.LENGTH_SHORT).show()
     }
@@ -376,24 +405,20 @@ class FloatingService : Service() {
         isRecordingZoneTrack = false
         getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
             .putBoolean("ZONE_TRACK_RECORDING", false).apply()
+        refreshLocationUpdates()
         Toast.makeText(this, "Запись GPS-трека остановлена", Toast.LENGTH_SHORT).show()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            "ZONE_TRACK_START" -> startZoneTrackRecording()
-            "ZONE_TRACK_STOP" -> stopZoneTrackRecording()
-            "HIDE_WIDGET" -> {
-                hideWidgetView()
-                return START_NOT_STICKY
-            }
-            "SHOW_WIDGET" -> {
-                showWidgetView()
-                return START_NOT_STICKY
-            }
+        val action = intent?.action
+        if (action == "HIDE_WIDGET") {
+            hideWidgetView()
+            refreshLocationUpdates()
+            return START_STICKY
         }
+
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("WIDGET_SQUARE_REMOVED_V1", false)) {
             prefs.edit()
@@ -410,15 +435,26 @@ class FloatingService : Service() {
         useYellowZone = prefs.getBoolean("YELLOW_ZONE", true)
         useAutoReset = prefs.getBoolean("AUTO_RESET", true)
                 useLatviaZones = prefs.getBoolean("AUTO_ZONES_LV", true)
-        updateWidgetLayout()
-        if (useLatviaZones && androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            val req = com.google.android.gms.location.LocationRequest.Builder(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 1500L)
-                .setMinUpdateIntervalMillis(1000L)
-                .build()
-            fusedClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
+
+        when (action) {
+            "MANUAL_SHOW_WIDGET" -> {
+                prefs.edit()
+                    .putBoolean("NAV_WIDGET_MANUALLY_CLOSED", false)
+                    .putBoolean("WIDGET_MANUAL_OVERRIDE", true)
+                    .apply()
+            }
+            "SHOW_WIDGET" -> {
+                prefs.edit().putBoolean("WIDGET_MANUAL_OVERRIDE", false).apply()
+            }
+            "ZONE_TRACK_START" -> startZoneTrackRecording()
+            "ZONE_TRACK_STOP" -> stopZoneTrackRecording()
         }
 
-        return START_NOT_STICKY
+        updateWidgetLayout()
+        showWidgetView()
+        refreshLocationUpdates()
+
+        return START_STICKY
     }
 
     override fun onCreate() {
@@ -475,7 +511,9 @@ class FloatingService : Service() {
             includeFontPadding = false
             setOnClickListener {
                 getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
-                    .putBoolean("NAV_WIDGET_MANUALLY_CLOSED", true).apply()
+                    .putBoolean("NAV_WIDGET_MANUALLY_CLOSED", true)
+                    .putBoolean("WIDGET_MANUAL_OVERRIDE", false)
+                    .apply()
                 Toast.makeText(this@FloatingService, "Виджет закрыт", Toast.LENGTH_SHORT).show()
                 stopSelf()
             }
@@ -652,10 +690,7 @@ class FloatingService : Service() {
             tvHint.setTextColor(Color.parseColor("#FF1744"))
             updateWidgetLayout()
 
-            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-                .setMinUpdateIntervalMillis(500L)
-                .build()
-            fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+            refreshLocationUpdates()
             handler.post(timerRunnable)
         } else {
             stopTrackingAndSave(saveToHistory = true)
@@ -688,9 +723,7 @@ class FloatingService : Service() {
         savedLimitBeforeZone?.let { speedLimit = it }
         savedLimitBeforeZone = null
         minDistToTarget = Float.MAX_VALUE
-        if (!useLatviaZones) {
-            fusedClient.removeLocationUpdates(locationCallback)
-        }
+        refreshLocationUpdates()
 
         tvSpeed.setTextColor(Color.WHITE)
         tvHint.setTextColor(Color.parseColor("#00E676"))
@@ -791,6 +824,7 @@ class FloatingService : Service() {
         handler.removeCallbacks(longPressRunnable)
         handler.removeCallbacks(timerRunnable)
         fusedClient.removeLocationUpdates(locationCallback)
+        gpsUpdatesRequested = false
         tts?.shutdown()
         hideWidgetView()
     }
