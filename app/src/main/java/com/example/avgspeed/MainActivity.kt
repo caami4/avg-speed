@@ -1027,10 +1027,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private fun saveHistoryEntry() {
-        TripHistory.save(
+        TripHistory.saveWithDuration(
             context = this,
             distanceMeters = totalDistance,
-            startedAtMillis = startTime,
+            durationMillis = (SystemClock.elapsedRealtime() - measurementStartElapsedRealtime).coerceAtLeast(0L),
+            finishedAtMillis = System.currentTimeMillis(),
             label = "Главный экран"
         )
     }
