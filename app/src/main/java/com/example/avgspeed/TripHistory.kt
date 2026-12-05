@@ -24,11 +24,25 @@ object TripHistory {
         startedAtMillis: Long,
         label: String
     ): Boolean {
-        val finishedAtMillis = System.currentTimeMillis()
-        val durationMillis = (finishedAtMillis - startedAtMillis).coerceAtLeast(0L)
+        if (startedAtMillis <= 0L) return false
+        val durationMillis = (System.currentTimeMillis() - startedAtMillis).coerceAtLeast(0L)
+        return saveWithDuration(context, distanceMeters, durationMillis, System.currentTimeMillis(), label)
+    }
 
+    /**
+     * Saves a measurement whose duration was measured with elapsedRealtime().
+     * Wall-clock changes must not distort the average speed or displayed duration.
+     */
+    @Synchronized
+    fun saveWithDuration(
+        context: Context,
+        distanceMeters: Float,
+        durationMillis: Long,
+        finishedAtMillis: Long,
+        label: String
+    ): Boolean {
         // Ignore button taps that did not produce a meaningful trip.
-        if (startedAtMillis <= 0L || distanceMeters < MIN_DISTANCE_METERS || durationMillis < 1_000L) {
+        if (distanceMeters < MIN_DISTANCE_METERS || durationMillis < 1_000L || finishedAtMillis <= 0L) {
             return false
         }
 
