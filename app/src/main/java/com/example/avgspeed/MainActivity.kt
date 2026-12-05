@@ -1209,6 +1209,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
             Toast.makeText(this, "Включи GPS в настройках телефона", Toast.LENGTH_LONG).show()
             return
         }
+        if (radarCaptureListener != null) {
+            Toast.makeText(this, "Ожидаю GPS-координаты предыдущей отметки", Toast.LENGTH_SHORT).show()
+            return
+        }
         // Prefer a fresh cached fix so a tap near a camera records the position
         // at the tap, rather than a later fix received after the vehicle has moved on.
         try {
@@ -1220,10 +1224,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         } catch (_: SecurityException) {
             // Continue with the single-update request below.
-        }
-        if (radarCaptureListener != null) {
-            Toast.makeText(this, "Ожидаю GPS-координаты предыдущей отметки", Toast.LENGTH_SHORT).show()
-            return
         }
 
         Toast.makeText(this, "Получаю точные GPS-координаты…", Toast.LENGTH_SHORT).show()
