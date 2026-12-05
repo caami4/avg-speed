@@ -332,6 +332,10 @@ class FloatingService : Service() {
                     speedLimit = entered.zone.limit
                     totalDistance = 0f
                     tripDistanceAccumulator.reset()
+                    tripDistanceAccumulator.onAccepted(
+                        loc.toGpsSample(),
+                        GpsDecision(true, segmentBreak = GpsSegmentBreak.FIRST_FIX)
+                    )
                     startTime = System.currentTimeMillis()
                     lastMoveTime = startTime
                     lastLocation = loc
