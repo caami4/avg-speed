@@ -126,7 +126,8 @@ class FloatingService : Service() {
     private var isTracking = false
     private var trackingMode = "NONE" // NONE, MANUAL, AUTO_ZONE
     private var hasFirstFix = false
-    private var startTime = 0L
+    private var startTime = 0L // Wall-clock timestamp for history records.
+    private var measurementStartElapsedRealtime = 0L
     private var totalDistance = 0f
     private var currentSpeedKmh = 0
     private var lastLocation: Location? = null
@@ -141,7 +142,8 @@ class FloatingService : Service() {
     private var lastVoiceTime = 0L
     private var isRecordingZoneTrack = false
     private var zonePassDistance = 0f
-    private var zonePassStartTime = 0L
+    private var zonePassStartTime = 0L // Wall-clock timestamp for history records.
+    private var zonePassStartElapsedRealtime = 0L
     private var zoneLastLocation: Location? = null
 
     private var lastTapTime = 0L
@@ -159,14 +161,14 @@ class FloatingService : Service() {
     private val timerRunnable = object : Runnable {
         override fun run() {
             if (isTracking) {
-                val now = System.currentTimeMillis()
+                val now = SystemClock.elapsedRealtime()
                 if (useAutoReset && hasFirstFix && lastMoveTime > 0L && (now - lastMoveTime) > 180000L) {
                     Toast.makeText(this@FloatingService, "Авто-сброс (стоянка > 3 мин)", Toast.LENGTH_SHORT).show()
                     stopTrackingAndSave(saveToHistory = false)
                     return
                 }
 
-                val elapsedMs = if (hasFirstFix) now - startTime else 0L
+                val elapsedMs = if (hasFirstFix) (now - measurementStartElapsedRealtime).coerceAtLeast(0L) else 0L
                 val totalSec = (elapsedMs / 1000).toInt()
                 val timeStr = String.format(Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
                             val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
@@ -243,13 +245,14 @@ class FloatingService : Service() {
                 } else if (decision.deltaSeconds > 0.0) {
                     (decision.stepDistanceMeters / decision.deltaSeconds * 3.6).toInt()
                 } else 0
-                if (currentSpeedKmh > 2) lastMoveTime = System.currentTimeMillis()
+                if (currentSpeedKmh > 2) lastMoveTime = SystemClock.elapsedRealtime()
 
                 if (isTracking) {
                     if (!hasFirstFix) {
                         hasFirstFix = true
                         startTime = System.currentTimeMillis()
-                        lastMoveTime = startTime
+                        lastMoveTime = SystemClock.elapsedRealtime()
+                        measurementStartElapsedRealtime = SystemClock.elapsedRealtime()
                         lastLocation = location
                         tripDistanceAccumulator.onAccepted(sample, decision)
                         if (currentSpeedKmh > 0) {
@@ -259,7 +262,7 @@ class FloatingService : Service() {
                         tripDistanceAccumulator.onAccepted(sample, decision)
                         totalDistance = tripDistanceAccumulator.totalDistanceMeters
                         lastLocation = location
-                        if (decision.stepDistanceMeters >= 2.5f) lastMoveTime = System.currentTimeMillis()
+                        if (decision.stepDistanceMeters >= 2.5f) lastMoveTime = SystemClock.elapsedRealtime()
                     }
                 }
 
@@ -325,6 +328,7 @@ class FloatingService : Service() {
                 activePass = entered
                 zonePassDistance = 0f
                 zonePassStartTime = System.currentTimeMillis()
+                zonePassStartElapsedRealtime = SystemClock.elapsedRealtime()
                 zoneLastLocation = loc
                 minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
                 if (!isTracking) {
@@ -337,7 +341,8 @@ class FloatingService : Service() {
                         GpsDecision(true, segmentBreak = GpsSegmentBreak.FIRST_FIX)
                     )
                     startTime = System.currentTimeMillis()
-                    lastMoveTime = startTime
+                    measurementStartElapsedRealtime = SystemClock.elapsedRealtime()
+                    lastMoveTime = measurementStartElapsedRealtime
                     lastLocation = loc
                     hasFirstFix = true
                     isTracking = true
@@ -360,7 +365,7 @@ class FloatingService : Service() {
             // Confirm enough route progress and, when available, the vehicle's course
             // before finishing. Unknown low-speed course does not block a valid finish.
             if (distToEnd <= 80f && zonePassDistance >= 100f && headingAligned != false) {
-                val elapsedMillis = (System.currentTimeMillis() - zonePassStartTime).coerceAtLeast(0L)
+                val elapsedMillis = (SystemClock.elapsedRealtime() - zonePassStartElapsedRealtime).coerceAtLeast(0L)
                 val hours = elapsedMillis / 3600000.0
                 val avg = if (hours > 0.0001) (zonePassDistance / 1000.0) / hours else 0.0
                 TripHistory.save(
@@ -740,7 +745,7 @@ class FloatingService : Service() {
             totalDistance = 0f
             currentSpeedKmh = 0
             lastLocation = null
-            lastMoveTime = System.currentTimeMillis()
+            lastMoveTime = SystemClock.elapsedRealtime()
             tvSpeed.text = "..."
             tvSpeed.setTextColor(Color.WHITE)
             tvSubInfo.text = "0 км/ч • 0.00 км\n00:00"
