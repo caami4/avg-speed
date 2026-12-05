@@ -862,6 +862,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private fun showRadarRegistryDialog() {
         val defaults = LatviaSpeedZones.defaultZones
         val customs = LatviaSpeedZones.getCustomZones(this)
+        // Linked custom tracks remain in the database and in the recording/editing
+        // menu, but are represented by their standard zone in this registry.
+        val linkedCustomIds = defaults.mapNotNull { standard ->
+            LatviaSpeedZones.getMergedCustomId(this, standard.id)
+        }.toSet()
+        val visibleCustoms = customs.filterNot { linkedCustomIds.contains(it.id) }
 
         data class RouteMatch(
             val standard: SpeedZone,
@@ -956,7 +962,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setPadding(36, 20, 36, 16)
         }
         box.addView(TextView(this).apply {
-            text = "Участки средней скорости\nМои GPS-маршруты: ${customs.size} • Стандартные участки: ${defaults.size}\n\nТвои записанные маршруты сохраняются отдельно. Нажми кнопку сверху — приложение найдёт похожие участки."
+            text = "Участки средней скорости\nОтдельных GPS-маршрутов: ${visibleCustoms.size} • Уже объединено: ${linkedCustomIds.size} • Стандартных участков: ${defaults.size}\n\nПосле объединения в этом реестре показывается одна запись — встроенный участок с твоим GPS-треком. Исходный маршрут не удаляется и остаётся в меню записи и редактирования."
             textSize = 14f
             setPadding(0, 0, 0, 16)
         })
@@ -979,15 +985,134 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     zone.routePoints.size >= 2 -> "GPS-трек: ${zone.routePoints.size} точек"
                     else -> "GPS-трек пока не записан"
                 }
-                box.addView(TextView(this).apply {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, 7, 0, 7)
+                }
+                val info = TextView(this).apply {
                     text = "${zone.name}\n${String.format(Locale.US, "%.1f", zone.lengthKm())} км • лимит ${zone.limit} км/ч\n$status"
                     textSize = 13f
-                    setPadding(0, 9, 0, 9)
-                })
+                    setPadding(0, 3, 8, 3)
+                }
+                row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (!customSection && linkedCustom != null) {
+                    row.addView(Button(this).apply {
+                        text = "ОТКРЕПИТЬ"
+                        textSize = 10f
+                        isAllCaps = false
+                        setOnClickListener {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Отменить объединение?")
+                                .setMessage("Для участка «${zone.name}» снова будет использоваться встроенная запись. GPS-маршрут «${linkedCustom.name}» останется сохранённым отдельно.")
+                                .setNegativeButton("Оставить как есть", null)
+                                .setPositiveButton("Отменить объединение") { _, _ ->
+                                    LatviaSpeedZones.restoreDefaultZone(this@MainActivity, zone.id)
+                                    Toast.makeText(this@MainActivity, "Объединение отменено. GPS-маршрут сохранён.", Toast.LENGTH_LONG).show()
+                                    showRadarRegistryDialog()
+                                }
+                                .showStyled()
+                        }
+                    })
+                }
+                box.addView(row)
                 box.addView(View(this).apply {
                     setBackgroundColor(Color.parseColor("#44515F"))
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
                 })
+            }
+        }
+
+
+        val manualMergeButton = Button(this).apply {
+            text = "РУЧНОЕ ОБЪЕДИНЕНИЕ УЧАСТКОВ"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#176B91"))
+                cornerRadius = 16f
+            }
+            setPadding(16, 18, 16, 18)
+            setOnClickListener {
+                val freshDefaults = LatviaSpeedZones.defaultZones
+                val freshCustoms = LatviaSpeedZones.getCustomZones(this@MainActivity)
+                val linkedIds = freshDefaults.mapNotNull { standard ->
+                    LatviaSpeedZones.getMergedCustomId(this@MainActivity, standard.id)
+                }.toSet()
+                val availableDefaults = freshDefaults.filter {
+                    LatviaSpeedZones.getMergedCustomId(this@MainActivity, it.id) == null
+                }
+                val availableCustoms = freshCustoms.filter {
+                    it.routePoints.size >= 2 && !linkedIds.contains(it.id)
+                }
+
+                if (availableDefaults.isEmpty() || availableCustoms.isEmpty()) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Нет доступных пар")
+                        .setMessage(
+                            if (availableDefaults.isEmpty()) {
+                                "Все встроенные участки уже объединены."
+                            } else {
+                                "Нет свободных GPS-маршрутов с записанными точками. Сначала запиши маршрут в меню «УЧАСТКИ»."
+                            }
+                        )
+                        .setPositiveButton("Понятно", null)
+                        .showStyled()
+                    return@setOnClickListener
+                }
+
+                val standardLabels = availableDefaults.map { zone ->
+                    "${zone.name} • ${String.format(Locale.US, "%.1f", zone.lengthKm())} км"
+                }.toTypedArray()
+
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("1/2 • Выбери встроенный участок")
+                    .setItems(standardLabels) { _, standardIndex ->
+                        val standard = availableDefaults[standardIndex]
+                        val currentLinkedCustomId = LatviaSpeedZones.getMergedCustomId(this@MainActivity, standard.id)
+                        if (currentLinkedCustomId != null) {
+                            Toast.makeText(this@MainActivity, "Этот встроенный участок уже объединён", Toast.LENGTH_LONG).show()
+                            showRadarRegistryDialog()
+                            return@setItems
+                        }
+
+                        val nowLinkedIds = freshDefaults.mapNotNull { item ->
+                            LatviaSpeedZones.getMergedCustomId(this@MainActivity, item.id)
+                        }.toSet()
+                        val selectableCustoms = LatviaSpeedZones.getCustomZones(this@MainActivity).filter {
+                            it.routePoints.size >= 2 && !nowLinkedIds.contains(it.id)
+                        }
+                        if (selectableCustoms.isEmpty()) {
+                            Toast.makeText(this@MainActivity, "Свободных GPS-маршрутов больше нет", Toast.LENGTH_LONG).show()
+                            return@setItems
+                        }
+                        val customLabels = selectableCustoms.map { zone ->
+                            "${zone.name} • ${String.format(Locale.US, "%.1f", zone.lengthKm())} км • ${zone.routePoints.size} точек • лимит ${zone.limit}"
+                        }.toTypedArray()
+
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("2/2 • Выбери свой GPS-маршрут")
+                            .setItems(customLabels) { _, customIndex ->
+                                val custom = selectableCustoms[customIndex]
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("Подтвердить ручное объединение?")
+                                    .setMessage(
+                                        "Встроенный участок:\n${standard.name} • ${String.format(Locale.US, "%.1f", standard.lengthKm())} км\n\nТвой GPS-маршрут:\n${custom.name} • ${String.format(Locale.US, "%.1f", custom.lengthKm())} км • ${custom.routePoints.size} точек\n\nПосле подтверждения в реестре останется одна запись встроенного участка с твоим GPS-треком. Исходный GPS-маршрут сохранится в меню записи и редактирования. Проверь, что выбрана именно та дорога."
+                                    )
+                                    .setNegativeButton("Назад", null)
+                                    .setPositiveButton("Объединить") { _, _ ->
+                                        LatviaSpeedZones.replaceDefaultWithCustom(this@MainActivity, standard.id, custom.id)
+                                        Toast.makeText(this@MainActivity, "Объединено: ${standard.name}", Toast.LENGTH_LONG).show()
+                                        showRadarRegistryDialog()
+                                    }
+                                    .showStyled()
+                            }
+                            .setNegativeButton("Назад", null)
+                            .showStyled()
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .showStyled()
             }
         }
 
@@ -1081,8 +1206,17 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             }
         }
+        box.addView(manualMergeButton)
         box.addView(compareButton)
-        addSection("Мои записанные участки", customs, true)
+        if (visibleCustoms.isNotEmpty()) {
+            addSection("Отдельные GPS-маршруты", visibleCustoms, true)
+        } else {
+            box.addView(TextView(this).apply {
+                text = "Все сохранённые GPS-маршруты уже связаны со встроенными участками. Они по-прежнему доступны в меню записи и редактирования."
+                textSize = 12f
+                setPadding(0, 12, 0, 8)
+            })
+        }
         addSection("Стандартные участки в приложении", defaults, false)
         box.addView(TextView(this).apply {
             text = "Стационарные радары пока не добавлены: их внесём после проверки точных координат."
