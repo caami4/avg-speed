@@ -727,7 +727,6 @@ class FloatingService : Service() {
             isTracking = true
             trackingMode = "MANUAL"
             hasFirstFix = false
-            gpsFixFilter.reset()
             tripDistanceAccumulator.reset()
             totalDistance = 0f
             currentSpeedKmh = 0
