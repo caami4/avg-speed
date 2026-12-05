@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
@@ -31,6 +32,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.UUID
 import org.json.JSONArray
@@ -72,19 +74,24 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private var isTracking = false
-    private var startTime = 0L
+    private var measurementStartElapsedRealtime = 0L
+    private var hasFirstGpsFix = false
     private var totalDistance = 0f
-    private var lastLocation: Location? = null
+    private val gpsFixFilter = GpsFixFilter()
+    private val gpsDistanceAccumulator = GpsDistanceAccumulator()
     private var speedLimit = 90
     private var speedTolerance = 0
     private val handler = Handler(Looper.getMainLooper())
     private val timerRunnable = object : Runnable {
         override fun run() {
             if (isTracking) {
-                val elapsedHours = (System.currentTimeMillis() - startTime) / 3600000.0
-                if (elapsedHours > 0.0001) {
-                    val avgSpeed = (totalDistance / 1000.0) / elapsedHours
-                    tvAvgSpeed.text = String.format("%.1f км/ч", avgSpeed)
+                if (hasFirstGpsFix) {
+                    val elapsedMs = (SystemClock.elapsedRealtime() - measurementStartElapsedRealtime).coerceAtLeast(0L)
+                    val elapsedHours = elapsedMs / 3600000.0
+                    if (elapsedHours > 0.0001) {
+                        val avgSpeed = (totalDistance / 1000.0) / elapsedHours
+                        tvAvgSpeed.text = String.format("%.1f км/ч", avgSpeed)
+                    }
                 }
                 handler.postDelayed(this, 500)
             }
@@ -279,6 +286,26 @@ class MainActivity : AppCompatActivity(), LocationListener {
         bottomRow.addView(btnQuickZones)
         bottomRow.addView(btnHistory)
 
+        val btnStatistics = Button(this).apply {
+            text = "📈  СТАТИСТИКА ПОЕЗДОК"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#164E63"), Color.parseColor("#263B75"))
+            ).apply {
+                cornerRadius = 20f
+                setStroke(2, Color.parseColor("#3A718B"))
+            }
+            setPadding(20, 20, 20, 20)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 10 }
+            setOnClickListener { showStatisticsDialog() }
+        }
+
         val btnRadarPoints = Button(this).apply {
             text = "📡 СБОР ТОЧЕК РАДАРОВ • ФАЙЛ"
             textSize = 14f
@@ -342,7 +369,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 listOf(
             tvAvgSpeed, tvStatus, btnToggle,
             tvLimitLabel, limitRow, tolRow,
-            btnOverlay, btnCloseOverlay, bottomRow, btnRadarPoints, btnRadarRegistry
+            btnOverlay, btnCloseOverlay, bottomRow, btnStatistics, btnRadarPoints, btnRadarRegistry
         ).forEach { layout.addView(it) }
 
         styleMainScreen(layout, tvAvgSpeed, tvStatus, tvLimitLabel, limitRow, tolRow, isLight, prefs.getFloat("UI_SCALE", 1.0f))
@@ -518,7 +545,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         customRow.addView(btnCustomOk)
 
         val swYellow = Switch(this).apply {
-            text = "🟡 Предупреждать за 2 км/ч до лимита"
+            text = "🟡 Предупреждать за 3 км/ч до лимита"
             textSize = 13f
             isChecked = prefs.getBoolean("YELLOW_ZONE", true)
             setPadding(0, 12, 0, 12)
@@ -993,15 +1020,17 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 return
             }
             isTracking = true
-            startTime = System.currentTimeMillis()
+            measurementStartElapsedRealtime = 0L
+            hasFirstGpsFix = false
+            gpsFixFilter.reset()
+            gpsDistanceAccumulator.reset()
             totalDistance = 0f
-            lastLocation = null
+            tvAvgSpeed.text = "0.0 км/ч"
             btnToggle.text = "СТОП"
             btnToggle.setBackgroundColor(Color.parseColor("#D50000"))
             btnToggle.setTextColor(Color.WHITE)
-            tvStatus.text = "Идёт замер..."
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this)
-            handler.post(timerRunnable)
+            tvStatus.text = "Ожидание точного GPS-сигнала..."
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
         } else {
             isTracking = false
             btnToggle.text = "СТАРТ ЗАМЕРА"
@@ -1010,15 +1039,17 @@ class MainActivity : AppCompatActivity(), LocationListener {
             tvStatus.text = "Обычный режим"
             locationManager.removeUpdates(this)
             handler.removeCallbacks(timerRunnable)
-            saveHistoryEntry()
+            if (hasFirstGpsFix) saveHistoryEntry()
+            else tvStatus.text = "Замер отменён: GPS-координаты не получены"
         }
     }
 
     private fun saveHistoryEntry() {
-        TripHistory.save(
+        TripHistory.saveWithDuration(
             context = this,
             distanceMeters = totalDistance,
-            startedAtMillis = startTime,
+            durationMillis = (SystemClock.elapsedRealtime() - measurementStartElapsedRealtime).coerceAtLeast(0L),
+            finishedAtMillis = System.currentTimeMillis(),
             label = "Главный экран"
         )
     }
@@ -1046,6 +1077,339 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
 
+    private fun showStatisticsDialog() {
+        var selectedPeriod = StatsPeriod.MONTH
+        fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+        val darkBackground = Color.parseColor("#0D1117")
+        val cardBackground = Color.parseColor("#161F2A")
+        val strokeColor = Color.parseColor("#2D3B4B")
+        val mainText = Color.WHITE
+        val mutedText = Color.parseColor("#9CA3AF")
+        val green = Color.parseColor("#00D39A")
+        val blue = Color.parseColor("#40C4FF")
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(darkBackground)
+        }
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(12))
+            setBackgroundColor(darkBackground)
+        }
+        scroll.addView(screen)
+
+        screen.addView(TextView(this).apply {
+            text = "ТВОИ ПОЕЗДКИ"
+            textSize = 21f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(mainText)
+        })
+        screen.addView(TextView(this).apply {
+            text = "Статистика замеров средней скорости"
+            textSize = 13f
+            setTextColor(mutedText)
+            setPadding(0, dp(3), 0, dp(16))
+        })
+
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#121A24"))
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), strokeColor)
+            }
+        }
+        screen.addView(tabs, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
+        ))
+
+        val tabViews = mutableListOf<Pair<StatsPeriod, TextView>>()
+        fun updateTabs() {
+            tabViews.forEach { (period, view) ->
+                val active = period == selectedPeriod
+                view.background = GradientDrawable().apply {
+                    setColor(if (active) Color.parseColor("#245B55") else Color.TRANSPARENT)
+                    cornerRadius = dp(11).toFloat()
+                    if (active) setStroke(dp(1), Color.parseColor("#3E9B87"))
+                }
+                view.setTextColor(if (active) Color.WHITE else mutedText)
+                view.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+        }
+
+        val dataContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(16), 0, 0)
+        }
+        screen.addView(dataContainer)
+
+        fun addSectionTitle(parent: LinearLayout, title: String, subtitle: String = "") {
+            parent.addView(TextView(this).apply {
+                text = title
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(mainText)
+                setPadding(dp(2), dp(14), 0, dp(4))
+            })
+            if (subtitle.isNotBlank()) {
+                parent.addView(TextView(this).apply {
+                    text = subtitle
+                    textSize = 11f
+                    setTextColor(mutedText)
+                    setPadding(dp(2), 0, 0, dp(8))
+                })
+            }
+        }
+
+        fun metricCard(title: String, value: String, accent: Int, note: String = ""): LinearLayout {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(12), dp(10), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(cardBackground)
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), strokeColor)
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = title
+                textSize = 11f
+                setTextColor(mutedText)
+            })
+            card.addView(TextView(this).apply {
+                text = value
+                textSize = 21f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(accent)
+                setPadding(0, dp(6), 0, dp(2))
+                maxLines = 1
+            })
+            if (note.isNotBlank()) {
+                card.addView(TextView(this).apply {
+                    text = note
+                    textSize = 10f
+                    setTextColor(mutedText)
+                    maxLines = 1
+                })
+            }
+            return card
+        }
+
+        fun addMetricRow(parent: LinearLayout, left: LinearLayout, right: LinearLayout) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(left, LinearLayout.LayoutParams(0, dp(98), 1f).apply {
+                rightMargin = dp(5)
+                bottomMargin = dp(8)
+            })
+            row.addView(right, LinearLayout.LayoutParams(0, dp(98), 1f).apply {
+                leftMargin = dp(5)
+                bottomMargin = dp(8)
+            })
+            parent.addView(row)
+        }
+
+        fun chartCard(title: String, subtitle: String, metric: StatsChartView.Metric, stats: TripStatistics) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(cardBackground)
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), strokeColor)
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = title
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(mainText)
+            })
+            card.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 10f
+                setTextColor(mutedText)
+                setPadding(0, dp(3), 0, dp(2))
+            })
+            val chart = StatsChartView(this).apply {
+                this.metric = metric
+                points = stats.points
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(176)
+                )
+            }
+            card.addView(chart)
+            dataContainer.addView(card, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) })
+        }
+
+        fun formatStatsDuration(durationMillis: Long): String {
+            val totalMinutes = durationMillis / 60_000L
+            val hours = totalMinutes / 60L
+            val minutes = totalMinutes % 60L
+            return when {
+                hours > 0L -> "${hours} ч ${minutes} мин"
+                totalMinutes > 0L -> "${totalMinutes} мин"
+                durationMillis > 0L -> "${durationMillis / 1000L} сек"
+                else -> "—"
+            }
+        }
+
+        fun refreshStatistics() {
+            dataContainer.removeAllViews()
+            val stats = TripHistory.getStatistics(this, selectedPeriod)
+            if (stats.tripCount == 0) {
+                val emptyCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(20), dp(30), dp(20), dp(30))
+                    background = GradientDrawable().apply {
+                        setColor(cardBackground)
+                        cornerRadius = dp(18).toFloat()
+                        setStroke(dp(1), strokeColor)
+                    }
+                }
+                emptyCard.addView(TextView(this).apply {
+                    text = "📍"
+                    textSize = 32f
+                    gravity = Gravity.CENTER
+                })
+                emptyCard.addView(TextView(this).apply {
+                    text = when (selectedPeriod) {
+                        StatsPeriod.WEEK -> "За последние 7 дней замеров нет"
+                        StatsPeriod.MONTH -> "За последние 30 дней замеров нет"
+                        StatsPeriod.ALL -> "История пока пустая"
+                    }
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(mainText)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(10), 0, dp(5))
+                })
+                emptyCard.addView(TextView(this).apply {
+                    text = "Сделай несколько поездок — здесь появятся графики и итоги"
+                    textSize = 11f
+                    setTextColor(mutedText)
+                    gravity = Gravity.CENTER
+                })
+                dataContainer.addView(emptyCard)
+                return
+            }
+
+            val count = metricCard("ЗАМЕРОВ", stats.tripCount.toString(), blue)
+            val distance = metricCard(
+                "ПРОЙДЕНО",
+                String.format(Locale.getDefault(), "%.1f км", stats.distanceKm),
+                green
+            )
+            val duration = metricCard(
+                "ВРЕМЯ В ПУТИ",
+                formatStatsDuration(stats.durationMillis),
+                Color.parseColor("#B388FF")
+            )
+            val average = metricCard(
+                "СРЕДНЯЯ СКОРОСТЬ",
+                String.format(Locale.getDefault(), "%.1f км/ч", stats.averageSpeedKmh),
+                Color.parseColor("#FFD166"),
+                "Взвешенное значение"
+            )
+            val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            addMetricRow(grid, count, distance)
+            addMetricRow(grid, duration, average)
+            dataContainer.addView(grid)
+
+            val bestCard = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(15), dp(12), dp(15), dp(12))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.parseColor("#173A35"), Color.parseColor("#172A3B"))
+                ).apply {
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.parseColor("#315B58"))
+                }
+            }
+            val bestText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            bestText.addView(TextView(this).apply {
+                text = "ЛУЧШАЯ СРЕДНЯЯ СКОРОСТЬ"
+                textSize = 10f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#A7DCD0"))
+            })
+            bestText.addView(TextView(this).apply {
+                text = "Самый быстрый сохранённый замер"
+                textSize = 10f
+                setTextColor(mutedText)
+                setPadding(0, dp(3), 0, 0)
+            })
+            bestCard.addView(bestText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            bestCard.addView(TextView(this).apply {
+                text = String.format(Locale.getDefault(), "%.1f км/ч", stats.bestAverageSpeedKmh)
+                textSize = 19f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#7CF0C5"))
+            })
+            dataContainer.addView(bestCard, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
+
+            addSectionTitle(dataContainer, "Динамика расстояния", "Сколько километров пройдено за период")
+            chartCard("Расстояние", "км", StatsChartView.Metric.DISTANCE, stats)
+            addSectionTitle(dataContainer, "Динамика средней скорости", "Средняя скорость по дням, неделям или месяцам")
+            chartCard("Средняя скорость", "км/ч", StatsChartView.Metric.SPEED, stats)
+
+            val note = when (selectedPeriod) {
+                StatsPeriod.WEEK -> "Показаны замеры за последние 7 дней."
+                StatsPeriod.MONTH -> "Показаны замеры за последние 30 дней."
+                StatsPeriod.ALL -> "Итоги рассчитаны по сохранённой истории — до 100 последних записей."
+            }
+            val extra = if (selectedPeriod == StatsPeriod.ALL && stats.undatedEntries > 0) {
+                " ${stats.undatedEntries} старых записей без даты учтены в общих итогах, но не попали в календарный график."
+            } else ""
+            dataContainer.addView(TextView(this).apply {
+                text = note + extra
+                textSize = 10f
+                setTextColor(mutedText)
+                setPadding(dp(3), dp(2), dp(3), dp(8))
+            })
+        }
+
+        listOf(
+            StatsPeriod.WEEK to "7 ДНЕЙ",
+            StatsPeriod.MONTH to "30 ДНЕЙ",
+            StatsPeriod.ALL to "ВСЁ ВРЕМЯ"
+        ).forEach { (period, title) ->
+            val tab = TextView(this).apply {
+                text = title
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setPadding(dp(5), 0, dp(5), 0)
+                setOnClickListener {
+                    selectedPeriod = period
+                    updateTabs()
+                    refreshStatistics()
+                }
+            }
+            tabViews.add(period to tab)
+            tabs.addView(tab, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }
+        updateTabs()
+        refreshStatistics()
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(scroll)
+            .setPositiveButton("ЗАКРЫТЬ", null)
+            .create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(green)
+    }
+
     private fun radarPointsArray(): JSONArray {
         val raw = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
             .getString("RADAR_POINTS_JSON", "[]") ?: "[]"
@@ -1057,7 +1421,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val zonesCount = LatviaSpeedZones.getCustomZones(this).size
         val latest = (points.length() - 1 downTo maxOf(0, points.length() - 3))
             .mapNotNull { index -> points.optJSONObject(index) }
-            .joinToString("\\n") { point ->
+            .joinToString("\n") { point ->
                 val name = point.optString("name", "Радар")
                 val lat = point.optDouble("lat", 0.0)
                 val lon = point.optDouble("lon", 0.0)
@@ -1067,7 +1431,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         radarPointsStatus?.text = buildString {
             append("Отдельных точек: ${points.length()} • GPS-участков: $zonesCount")
-            if (latest.isNotBlank()) append("\\n\\nПоследние отметки:\\n$latest")
+            if (latest.isNotBlank()) append("\n\nПоследние отметки:\n$latest")
         }
     }
 
@@ -1289,8 +1653,24 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private fun importRadarPointsFile(uri: Uri) {
         try {
-            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Файл не удалось прочитать")
+            val rawBytes = input.use { stream ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 5_000_000) {
+                        throw IllegalArgumentException("Файл слишком большой (максимум 5 МБ)")
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            val raw = String(rawBytes, Charsets.UTF_8)
             val trimmed = raw.trim()
             var incomingPoints = JSONArray()
             var incomingZones = JSONArray()
@@ -1320,6 +1700,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 incomingMerges = root.optJSONObject("mergedDefaults") ?: JSONObject()
             }
 
+            if (incomingPoints.length() > 10_000) throw IllegalArgumentException("Слишком много отдельных GPS-точек (максимум 10 000)")
+            if (incomingZones.length() > 500) throw IllegalArgumentException("Слишком много GPS-участков (максимум 500)")
+
             val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
             val currentPoints = radarPointsArray()
             val knownPointIds = mutableSetOf<String>()
@@ -1328,15 +1711,26 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
 
             var addedPoints = 0
+            var skippedPoints = 0
             for (i in 0 until incomingPoints.length()) {
-                val original = incomingPoints.optJSONObject(i) ?: continue
+                val original = incomingPoints.optJSONObject(i)
+                if (original == null) {
+                    skippedPoints++
+                    continue
+                }
                 val lat = original.optDouble("lat", Double.NaN)
                 val lon = original.optDouble("lon", Double.NaN)
-                if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
+                if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+                    skippedPoints++
+                    continue
+                }
 
                 val point = JSONObject(original.toString())
                 val id = point.optString("id").ifBlank { UUID.randomUUID().toString() }
-                if (!knownPointIds.add(id)) continue
+                if (!knownPointIds.add(id)) {
+                    skippedPoints++
+                    continue
+                }
                 point.put("id", id)
                 if (!point.has("name")) point.put("name", "Импортированный радар")
                 currentPoints.put(point)
@@ -1352,18 +1746,43 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
 
             var addedZones = 0
+            var skippedZones = 0
             for (i in 0 until incomingZones.length()) {
-                val zone = incomingZones.optJSONObject(i) ?: continue
-                val id = zone.optString("id")
+                val zone = incomingZones.optJSONObject(i)
+                if (zone == null) {
+                    skippedZones++
+                    continue
+                }
+                val id = zone.optString("id").trim()
+                val name = zone.optString("name").trim()
                 val latA = zone.optDouble("latA", Double.NaN)
                 val lonA = zone.optDouble("lonA", Double.NaN)
                 val latB = zone.optDouble("latB", Double.NaN)
                 val lonB = zone.optDouble("lonB", Double.NaN)
-                if (id.isBlank() || !latA.isFinite() || !lonA.isFinite() ||
-                    !latB.isFinite() || !lonB.isFinite() ||
+                val limit = zone.optInt("limit", 90)
+                val route = zone.optJSONArray("routePoints")
+                var validRoute = route == null || route.length() == 0 || route.length() >= 2
+                if (route != null && route.length() > 20_000) validRoute = false
+                if (route != null && validRoute) {
+                    for (j in 0 until route.length()) {
+                        val point = route.optJSONObject(j)
+                        val lat = point?.optDouble("lat", Double.NaN) ?: Double.NaN
+                        val lon = point?.optDouble("lon", Double.NaN) ?: Double.NaN
+                        if (!lat.isFinite() || !lon.isFinite() ||
+                            lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+                            validRoute = false
+                            break
+                        }
+                    }
+                }
+                if (id.isBlank() || id.length > 128 || name.isBlank() || name.length > 120 ||
+                    !latA.isFinite() || !lonA.isFinite() || !latB.isFinite() || !lonB.isFinite() ||
                     latA !in -90.0..90.0 || latB !in -90.0..90.0 ||
                     lonA !in -180.0..180.0 || lonB !in -180.0..180.0 ||
-                    !knownZoneIds.add(id)) continue
+                    limit !in 30..130 || !validRoute || !knownZoneIds.add(id)) {
+                    skippedZones++
+                    continue
+                }
 
                 currentZones.put(JSONObject(zone.toString()))
                 addedZones++
@@ -1372,12 +1791,23 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val currentMerges = try {
                 JSONObject(prefs.getString("ZONE_MERGED_DEFAULTS_JSON", "{}") ?: "{}")
             } catch (_: Exception) { JSONObject() }
+            val mergeableZoneIds = mutableSetOf<String>()
+            for (i in 0 until currentZones.length()) {
+                val zone = currentZones.optJSONObject(i) ?: continue
+                if ((zone.optJSONArray("routePoints")?.length() ?: 0) >= 2) {
+                    mergeableZoneIds.add(zone.optString("id"))
+                }
+            }
             val mergeKeys = incomingMerges.keys()
             while (mergeKeys.hasNext()) {
                 val key = mergeKeys.next()
                 val customId = incomingMerges.optString(key)
-                if (LatviaSpeedZones.defaultZones.any { it.id == key } &&
-                    knownZoneIds.contains(customId)) {
+                val isKnownDefault = LatviaSpeedZones.defaultZones.any { it.id == key }
+                val alreadyUsedByAnotherDefault = currentMerges.keys().asSequence()
+                    .filter { it != key }
+                    .any { currentMerges.optString(it) == customId }
+                if (isKnownDefault && mergeableZoneIds.contains(customId) &&
+                    !alreadyUsedByAnotherDefault) {
                     currentMerges.put(key, customId)
                 }
             }
@@ -1391,7 +1821,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             updateRadarPointsStatus()
             Toast.makeText(
                 this,
-                "Импортировано: точек $addedPoints, участков $addedZones",
+                "Импортировано: точек $addedPoints, участков $addedZones. Пропущено: $skippedPoints точек, $skippedZones участков.",
                 Toast.LENGTH_LONG
             ).show()
         } catch (e: Exception) {
@@ -1400,10 +1830,20 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        if (isTracking) {
-            lastLocation?.let { totalDistance += it.distanceTo(location) }
-            lastLocation = location
+        if (!isTracking) return
+        val sample = location.toGpsSample()
+        val decision = gpsFixFilter.accept(sample, SystemClock.elapsedRealtimeNanos())
+        if (!decision.accepted) return
+
+        if (!hasFirstGpsFix) {
+            hasFirstGpsFix = true
+            measurementStartElapsedRealtime = SystemClock.elapsedRealtime()
+            tvStatus.text = "Идёт замер..."
+            handler.removeCallbacks(timerRunnable)
+            handler.post(timerRunnable)
         }
+        gpsDistanceAccumulator.onAccepted(sample, decision)
+        totalDistance = gpsDistanceAccumulator.totalDistanceMeters
     }
 
        override fun onDestroy() {
@@ -1666,6 +2106,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
         btnB.setOnClickListener {
             val stopIntent = Intent(this, FloatingService::class.java).apply { action = "ZONE_TRACK_STOP" }
             if (FloatingService.isRunning) startService(stopIntent)
+            if (prefs.getBoolean("ZONE_TRACK_INVALID", false)) {
+                tvStatus.text = "Запись недействительна: GPS пропадал более 15 секунд. Начните новый трек."
+                Toast.makeText(this, "Трек нельзя сохранить: обнаружен разрыв GPS. Начните запись заново.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val arr = try {
                 org.json.JSONArray(prefs.getString("ZONE_TRACK_POINTS", "[]") ?: "[]")
             } catch (_: Exception) { org.json.JSONArray() }
@@ -1715,7 +2160,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         this,
                         SpeedZone("custom_${System.currentTimeMillis()}", name, first.lat, first.lon, last.lat, last.lon, limit, points)
                     )
-                    prefs.edit().remove("ZONE_TRACK_POINTS").putBoolean("ZONE_TRACK_RECORDING", false).apply()
+                    prefs.edit()
+                        .remove("ZONE_TRACK_POINTS")
+                        .putBoolean("ZONE_TRACK_RECORDING", false)
+                        .putBoolean("ZONE_TRACK_INVALID", false)
+                        .apply()
                     tvStatus.text = "✅ Участок «$name» сохранён: ${points.size} точек, ${String.format(Locale.US, "%.2f", lengthMeters / 1000.0)} км. Обратный маршрут будет распознаваться автоматически."
                     Toast.makeText(this, "Участок сохранён в базе", Toast.LENGTH_LONG).show()
                 }

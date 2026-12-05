@@ -159,6 +159,9 @@ object LatviaSpeedZones {
         val customExists = getCustomZones(ctx).any { it.id == customZoneId && it.routePoints.size >= 2 }
         if (!defaultExists || !customExists) return
         val merged = getMergedZoneIds(ctx).toMutableMap()
+        // A custom GPS track can replace only one standard zone at a time.
+        // Remove any previous link to this track before assigning the new one.
+        merged.entries.removeAll { it.value == customZoneId && it.key != defaultZoneId }
         merged[defaultZoneId] = customZoneId
         val obj = JSONObject()
         merged.forEach { (key, value) -> obj.put(key, value) }
@@ -233,8 +236,30 @@ object LatviaSpeedZones {
     }
 
     fun deleteCustomZone(ctx: Context, id: String) {
+        val prefs = ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         val list = getCustomZones(ctx).filter { it.id != id }
-        saveCustomZones(ctx, list)
+        val merged = getMergedZoneIds(ctx).filterValues { it != id }
+        val mergedJson = JSONObject().apply {
+            merged.forEach { (defaultId, customId) -> put(defaultId, customId) }
+        }
+        val zonesJson = JSONArray()
+        list.forEach { zone ->
+            zonesJson.put(JSONObject().apply {
+                put("id", zone.id); put("name", zone.name)
+                put("latA", zone.latA); put("lonA", zone.lonA)
+                put("latB", zone.latB); put("lonB", zone.lonB)
+                put("limit", zone.limit)
+                put("routePoints", JSONArray().apply {
+                    zone.routePoints.forEach { point ->
+                        put(JSONObject().put("lat", point.lat).put("lon", point.lon))
+                    }
+                })
+            })
+        }
+        prefs.edit()
+            .putString("CUSTOM_ZONES_JSON", zonesJson.toString())
+            .putString("ZONE_MERGED_DEFAULTS_JSON", mergedJson.toString())
+            .apply()
     }
 
     fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
