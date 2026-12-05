@@ -126,7 +126,6 @@ class FloatingService : Service() {
     private var isTracking = false
     private var trackingMode = "NONE" // NONE, MANUAL, AUTO_ZONE
     private var hasFirstFix = false
-    private var startTime = 0L // Wall-clock timestamp for history records.
     private var measurementStartElapsedRealtime = 0L
     private var totalDistance = 0f
     private var currentSpeedKmh = 0
@@ -142,7 +141,6 @@ class FloatingService : Service() {
     private var lastVoiceTime = 0L
     private var isRecordingZoneTrack = false
     private var zonePassDistance = 0f
-    private var zonePassStartTime = 0L // Wall-clock timestamp for history records.
     private var zonePassStartElapsedRealtime = 0L
     private var zoneLastLocation: Location? = null
 
@@ -250,7 +248,6 @@ class FloatingService : Service() {
                 if (isTracking) {
                     if (!hasFirstFix) {
                         hasFirstFix = true
-                        startTime = System.currentTimeMillis()
                         lastMoveTime = SystemClock.elapsedRealtime()
                         measurementStartElapsedRealtime = SystemClock.elapsedRealtime()
                         lastLocation = location
@@ -327,7 +324,6 @@ class FloatingService : Service() {
  if (entered != null) {
                 activePass = entered
                 zonePassDistance = 0f
-                zonePassStartTime = System.currentTimeMillis()
                 zonePassStartElapsedRealtime = SystemClock.elapsedRealtime()
                 zoneLastLocation = loc
                 minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
@@ -340,7 +336,6 @@ class FloatingService : Service() {
                         loc.toGpsSample(),
                         GpsDecision(true, segmentBreak = GpsSegmentBreak.FIRST_FIX)
                     )
-                    startTime = System.currentTimeMillis()
                     measurementStartElapsedRealtime = SystemClock.elapsedRealtime()
                     lastMoveTime = measurementStartElapsedRealtime
                     lastLocation = loc
