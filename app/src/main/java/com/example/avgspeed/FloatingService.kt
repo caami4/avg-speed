@@ -185,7 +185,7 @@ class FloatingService : Service() {
             if (prefs.getBoolean("WIDGET_SHOW_ROUTE", false) && activePass != null) {
                 infoLines.add(activePass!!.zone.name)
             }
-            tvSubInfo.text = infoLines.chunked(3).joinToString("\\n") { it.joinToString(" • ") }
+            tvSubInfo.text = infoLines.chunked(3).joinToString("\n") { it.joinToString(" • ") }
 
  if (hasFirstFix) {
                     val elapsedHours = elapsedMs / 3600000.0
@@ -702,7 +702,7 @@ class FloatingService : Service() {
                 }
                 lastVoiceTime = now
             }
-        } else if (useYellowZone && speedLimit > 0 && avgSpeed >= (effectiveLimit - 2.0)) {
+        } else if (useYellowZone && speedLimit > 0 && avgSpeed >= (effectiveLimit - 3.0)) {
             tvSpeed.setTextColor(Color.parseColor("#FFD600"))
             tvHint.text = limText
         } else {
