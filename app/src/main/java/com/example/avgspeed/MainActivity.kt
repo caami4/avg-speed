@@ -3,6 +3,7 @@ package com.example.avgspeed
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -21,6 +22,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -426,6 +428,154 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
 
+    /**
+     * Shared presentation for all legacy dialog menus. This only changes visuals;
+     * listeners, stored preferences and dialog actions remain untouched.
+     */
+    private fun AlertDialog.Builder.showStyled(): AlertDialog {
+        val dialog = create()
+        dialog.setOnShowListener { applyMenuDialogStyle(dialog) }
+        dialog.show()
+        applyMenuDialogStyle(dialog)
+        return dialog
+    }
+
+    private fun applyMenuDialogStyle(dialog: AlertDialog) {
+        val density = resources.displayMetrics.density
+        fun dp(value: Float) = value * density
+        val backgroundColor = Color.parseColor("#111821")
+        val cardColor = Color.parseColor("#18222E")
+        val borderColor = Color.parseColor("#344252")
+        val accentColor = Color.parseColor("#00D39A")
+        val textColor = Color.parseColor("#E8EEF5")
+        val mutedColor = Color.parseColor("#9CA3AF")
+        val dangerColor = Color.parseColor("#FF6B78")
+
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(GradientDrawable().apply {
+                setColor(backgroundColor)
+                cornerRadius = dp(22f)
+                setStroke(dp(1f).toInt().coerceAtLeast(1), borderColor)
+            })
+            window.setDimAmount(0.66f)
+            window.setLayout(
+                (resources.displayMetrics.widthPixels * 0.93f).toInt(),
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val titleViewId = resources.getIdentifier("alertTitle", "id", "android")
+        if (titleViewId != 0) {
+            dialog.window?.decorView?.findViewById<TextView>(titleViewId)?.apply {
+                setTextColor(Color.WHITE)
+                textSize = 19f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+        }
+        dialog.window?.decorView?.findViewById<TextView>(android.R.id.message)?.apply {
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 14f
+        }
+
+        val checkedTint = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(accentColor, Color.parseColor("#718096"))
+        )
+
+        fun styleView(view: View) {
+            when (view) {
+                is EditText -> {
+                    view.setTextColor(textColor)
+                    view.setHintTextColor(mutedColor)
+                    view.background = GradientDrawable().apply {
+                        setColor(cardColor)
+                        cornerRadius = dp(12f)
+                        setStroke(dp(1f).toInt().coerceAtLeast(1), borderColor)
+                    }
+                    view.setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
+                }
+                is Switch -> {
+                    view.setTextColor(textColor)
+                    view.thumbTintList = checkedTint
+                    view.trackTintList = ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(Color.parseColor("#397D70"), Color.parseColor("#465363"))
+                    )
+                }
+                is RadioButton -> {
+                    view.setTextColor(textColor)
+                    view.buttonTintList = checkedTint
+                }
+                is CheckBox -> {
+                    view.setTextColor(textColor)
+                    view.buttonTintList = checkedTint
+                }
+                is SeekBar -> {
+                    view.progressTintList = ColorStateList.valueOf(accentColor)
+                    view.thumbTintList = ColorStateList.valueOf(Color.parseColor("#8AF0D1"))
+                }
+                is Button -> {
+                    val label = view.text?.toString()?.uppercase(Locale.ROOT).orEmpty()
+                    val destructive = listOf("УДАЛИТЬ", "ОЧИСТИТЬ", "СБРОСИТЬ").any { label.contains(it) }
+                    val primary = listOf(
+                        "СОХРАНИТЬ", "СРАВНИТЬ", "ОБЪЕДИНИТЬ", "ЗАПИСАТЬ",
+                        "ИМПОРТ", "ЭКСПОРТ", "ПРИМЕНИТЬ", "СТАРТ"
+                    ).any { label.contains(it) }
+                    view.setTextColor(if (destructive) Color.parseColor("#FFD8DC") else Color.WHITE)
+                    view.typeface = Typeface.DEFAULT_BOLD
+                    view.background = GradientDrawable(
+                        if (primary) GradientDrawable.Orientation.LEFT_RIGHT else GradientDrawable.Orientation.LEFT_RIGHT,
+                        when {
+                            destructive -> intArrayOf(Color.parseColor("#6B2937"), Color.parseColor("#4A202B"))
+                            primary -> intArrayOf(Color.parseColor("#167B68"), Color.parseColor("#205B72"))
+                            else -> intArrayOf(Color.parseColor("#263444"), Color.parseColor("#202D3A"))
+                        }
+                    ).apply {
+                        cornerRadius = dp(13f)
+                        setStroke(dp(1f).toInt().coerceAtLeast(1), when {
+                            destructive -> Color.parseColor("#9A4654")
+                            primary -> Color.parseColor("#438E83")
+                            else -> borderColor
+                        })
+                    }
+                    view.setPadding(dp(12f).toInt(), dp(9f).toInt(), dp(12f).toInt(), dp(9f).toInt())
+                }
+                is TextView -> {
+                    val color = view.currentTextColor
+                    val brightness = (Color.red(color) * 0.299 + Color.green(color) * 0.587 + Color.blue(color) * 0.114)
+                    if (brightness < 82.0) view.setTextColor(textColor)
+                }
+                is ScrollView -> view.setBackgroundColor(backgroundColor)
+            }
+
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) styleView(view.getChildAt(index))
+            }
+        }
+
+        dialog.window?.decorView?.let(::styleView)
+        dialog.listView?.apply {
+            setBackgroundColor(backgroundColor)
+            divider = android.graphics.drawable.ColorDrawable(borderColor)
+            dividerHeight = dp(1f).toInt().coerceAtLeast(1)
+            cacheColorHint = backgroundColor
+        }
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
+            setTextColor(accentColor)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
+            setTextColor(mutedColor)
+            textSize = 14f
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply {
+            setTextColor(Color.parseColor("#70C7FF"))
+            textSize = 14f
+        }
+    }
+
     private fun showSettingsDialog(prefs: android.content.SharedPreferences) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -591,7 +741,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
                         .setNegativeButton("Позже", null)
-                        .show()
+                        .showStyled()
                 }
                 if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -671,7 +821,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 .setTitle("ℹ️ AvgSpeed LV")
                 .setMessage("Версия: $versionName\nНомер сборки: $versionCode")
                 .setPositiveButton("Закрыть", null)
-                .show()
+                .showStyled()
         }
 
         fun addSettingsSection(title: String) {
@@ -706,7 +856,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("⚙️ Настройки")
             .setView(scrollSettings)
             .setPositiveButton("Готово", null)
-            .show()
+            .showStyled()
     }
 
     private fun showRadarRegistryDialog() {
@@ -778,7 +928,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     AlertDialog.Builder(this@MainActivity)
                         .setMessage("Пока нет записанных GPS-маршрутов для сравнения.")
                         .setPositiveButton("Понятно", null)
-                        .show()
+                        .showStyled()
                     return@setOnClickListener
                 }
                 val matches = mutableListOf<Triple<SpeedZone, SpeedZone, Double>>()
@@ -794,7 +944,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         .setTitle("Совпадений не найдено")
                         .setMessage("Похожие участки не обнаружены. Ничего не изменено. Если ты уверен, что это один и тот же участок, можно будет проверить его вручную.")
                         .setPositiveButton("ОК", null)
-                        .show()
+                        .showStyled()
                 } else {
                     val resultBox = LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
@@ -826,7 +976,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                         showRadarRegistryDialog()
                                     }
                                     .setNegativeButton("Отмена", null)
-                                    .show()
+                                    .showStyled()
                             }
                         })
                         resultBox.addView(card)
@@ -839,7 +989,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         .setTitle("Найдены возможные совпадения")
                         .setView(ScrollView(this@MainActivity).apply { addView(resultBox) })
                         .setPositiveButton("Закрыть", null)
-                        .show()
+                        .showStyled()
                 }
             }
         }
@@ -857,7 +1007,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("🇱🇻 Реестр радаров и участков")
             .setView(scroll)
             .setPositiveButton("Готово", null)
-            .show()
+            .showStyled()
     }
 
     private fun showWidgetContentDialog(prefs: android.content.SharedPreferences) {
@@ -906,7 +1056,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     .apply()
                 notifyWidgetUpdate()
             }
-            .show()
+            .showStyled()
     }
 
     private fun showAppearanceDialog(prefs: android.content.SharedPreferences) {
@@ -973,7 +1123,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             }
             .setNegativeButton("Отмена", null)
-            .show()
+            .showStyled()
     }
 
 
@@ -1073,7 +1223,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 Toast.makeText(this, "История очищена", Toast.LENGTH_SHORT).show()
             }
         }
-        builder.show()
+        builder.showStyled()
     }
 
 
@@ -1528,7 +1678,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                             .putString("RADAR_POINTS_JSON", "[]").apply()
                         updateRadarPointsStatus()
                     }
-                    .show()
+                    .showStyled()
             }
         }
         bottomRow.addView(btnDeleteLast)
@@ -1540,7 +1690,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("📡 Сбор координат и перенос базы")
             .setView(box)
             .setNegativeButton("Закрыть", null)
-            .show()
+            .showStyled()
     }
 
     @Suppress("DEPRECATION")
@@ -1900,6 +2050,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     if (navAppsPickerDialog === dialog) navAppsPickerDialog = null
                 }
                 dialog.show()
+                applyMenuDialogStyle(dialog)
             }
     }
 
@@ -2016,7 +2167,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("🔊 Звук и предупреждения")
             .setView(scroll)
             .setPositiveButton("Готово", null)
-            .show()
+            .showStyled()
     }
     private fun createWazePlusShortcut() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -2094,7 +2245,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     }
                     .setNegativeButton("Отмена", null)
-                    .show()
+                    .showStyled()
                 return@setOnClickListener
             }
             val serviceIntent = Intent(this, FloatingService::class.java).apply { action = "ZONE_TRACK_START" }
@@ -2169,7 +2320,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     Toast.makeText(this, "Участок сохранён в базе", Toast.LENGTH_LONG).show()
                 }
                 .setNegativeButton("Отмена", null)
-                .show()
+                .showStyled()
         }
 
         val backupRow = LinearLayout(this).apply {
@@ -2289,7 +2440,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 Toast.makeText(this@MainActivity, "Участок обновлён", Toast.LENGTH_SHORT).show()
                             }
                             .setNegativeButton("Отмена", null)
-                            .show()
+                            .showStyled()
                     }
                 }
                 val delete = Button(this).apply {
@@ -2304,7 +2455,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 Toast.makeText(this@MainActivity, "Участок удалён", Toast.LENGTH_SHORT).show()
                             }
                             .setNegativeButton("Отмена", null)
-                            .show()
+                            .showStyled()
                     }
                 }
                 row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -2320,7 +2471,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("📍 Создание участка")
             .setView(scroll)
             .setPositiveButton("Закрыть", null)
-            .show()
+            .showStyled()
     }
 
 }
