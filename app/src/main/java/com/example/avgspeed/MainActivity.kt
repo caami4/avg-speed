@@ -1213,8 +1213,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
             Toast.makeText(this, "Ожидаю GPS-координаты предыдущей отметки", Toast.LENGTH_SHORT).show()
             return
         }
-        // Prefer a fresh cached fix so a tap near a camera records the position
-        // at the tap, rather than a later fix received after the vehicle has moved on.
+        // Prefer the same fresh, filtered Fused Location fix used by the zone engine.
+        val serviceFix = FloatingService.latestGpsFix()
+        if (serviceFix != null && System.currentTimeMillis() - serviceFix.time in 0L..2_000L &&
+            (!serviceFix.hasAccuracy() || serviceFix.accuracy <= 60f)) {
+            saveRadarPoint(serviceFix)
+            return
+        }
+
+        // Fallback to the system GPS cache if the widget service is not running.
         try {
             val lastFix = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
             if (lastFix != null && System.currentTimeMillis() - lastFix.time in 0L..2_000L &&
