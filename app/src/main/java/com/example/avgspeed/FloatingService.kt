@@ -43,6 +43,10 @@ class FloatingService : Service() {
 
     companion object {
         var isRunning = false
+
+        @Volatile private var latestAcceptedLocation: Location? = null
+
+        fun latestGpsFix(): Location? = latestAcceptedLocation?.let { Location(it) }
     }
 
     private lateinit var windowManager: WindowManager
@@ -220,6 +224,7 @@ class FloatingService : Service() {
         }
 
         lastProcessedLocation = Location(location)
+        latestAcceptedLocation = Location(location)
         return true
     }
 
@@ -837,6 +842,7 @@ class FloatingService : Service() {
         fusedClient.removeLocationUpdates(locationCallback)
         gpsUpdatesRequested = false
         gpsRequestIntervalMillis = 0L
+        latestAcceptedLocation = null
         tts?.shutdown()
         hideWidgetView()
     }
