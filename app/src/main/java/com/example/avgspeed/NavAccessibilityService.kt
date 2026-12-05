@@ -33,7 +33,12 @@ class NavAccessibilityService : AccessibilityService() {
 
     private val hideWidgetRunnable = Runnable {
         if (hidePending && wasInSelectedNavigator) {
-            hideFloatingWidget()
+            val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+            // A manual SHOW request made during the hide delay takes precedence
+            // over the stale navigator-leave event.
+            if (!prefs.getBoolean("WIDGET_MANUAL_OVERRIDE", false)) {
+                hideFloatingWidget()
+            }
             wasInSelectedNavigator = false
         }
         hidePending = false
@@ -114,6 +119,7 @@ class NavAccessibilityService : AccessibilityService() {
         if (activePkg in selected) {
             handler.removeCallbacks(hideWidgetRunnable)
             hidePending = false
+            prefs.edit().putBoolean("WIDGET_MANUAL_OVERRIDE", false).apply()
 
             if (!wasInSelectedNavigator) {
                 prefs.edit().putBoolean("NAV_WIDGET_MANUALLY_CLOSED", false).apply()
@@ -141,6 +147,14 @@ class NavAccessibilityService : AccessibilityService() {
         }
 
         if (!wasInSelectedNavigator) return
+        // If the user explicitly showed the widget manually, don't let an
+        // old navigator-leave transition hide it again.
+        if (prefs.getBoolean("WIDGET_MANUAL_OVERRIDE", false)) {
+            wasInSelectedNavigator = false
+            hidePending = false
+            handler.removeCallbacks(hideWidgetRunnable)
+            return
+        }
         // Ignore keyboards: they are transient windows, not an app switch.
         if (activePkg.contains("inputmethod")) return
 
