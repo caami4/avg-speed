@@ -525,7 +525,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         customRow.addView(btnCustomOk)
 
         val swYellow = Switch(this).apply {
-            text = "🟡 Предупреждать за 2 км/ч до лимита"
+            text = "🟡 Предупреждать за 3 км/ч до лимита"
             textSize = 13f
             isChecked = prefs.getBoolean("YELLOW_ZONE", true)
             setPadding(0, 12, 0, 12)
@@ -1068,7 +1068,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val zonesCount = LatviaSpeedZones.getCustomZones(this).size
         val latest = (points.length() - 1 downTo maxOf(0, points.length() - 3))
             .mapNotNull { index -> points.optJSONObject(index) }
-            .joinToString("\\n") { point ->
+            .joinToString("\n") { point ->
                 val name = point.optString("name", "Радар")
                 val lat = point.optDouble("lat", 0.0)
                 val lon = point.optDouble("lon", 0.0)
@@ -1078,7 +1078,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         radarPointsStatus?.text = buildString {
             append("Отдельных точек: ${points.length()} • GPS-участков: $zonesCount")
-            if (latest.isNotBlank()) append("\\n\\nПоследние отметки:\\n$latest")
+            if (latest.isNotBlank()) append("\n\nПоследние отметки:\n$latest")
         }
     }
 
