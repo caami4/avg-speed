@@ -863,14 +863,92 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val defaults = LatviaSpeedZones.defaultZones
         val customs = LatviaSpeedZones.getCustomZones(this)
 
-        fun endpointMatchScore(standard: SpeedZone, custom: SpeedZone): Pair<Double, Double> {
-            val directA = LatviaSpeedZones.distanceMeters(standard.latA, standard.lonA, custom.latA, custom.lonA).toDouble()
-            val directB = LatviaSpeedZones.distanceMeters(standard.latB, standard.lonB, custom.latB, custom.lonB).toDouble()
-            val reverseA = LatviaSpeedZones.distanceMeters(standard.latA, standard.lonA, custom.latB, custom.lonB).toDouble()
-            val reverseB = LatviaSpeedZones.distanceMeters(standard.latB, standard.lonB, custom.latA, custom.lonA).toDouble()
-            val direct = directA + directB
-            val reverse = reverseA + reverseB
-            return if (direct <= reverse) Pair(direct, maxOf(directA, directB)) else Pair(reverse, maxOf(reverseA, reverseB))
+        data class RouteMatch(
+            val standard: SpeedZone,
+            val custom: SpeedZone,
+            val gateADistance: Double,
+            val gateBDistance: Double,
+            val direction: String,
+            val score: Double
+        )
+
+        // Finds the nearest point on the WHOLE recorded GPS polyline, not just
+        // the first and last GPS fixes. Also returns its distance along the track.
+        fun closestPointOnTrack(
+            lat: Double,
+            lon: Double,
+            points: List<GeoPoint>
+        ): Pair<Double, Double>? {
+            if (points.size < 2) return null
+            val metersPerLat = 111320.0
+            val metersPerLon = 111320.0 * kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+            var travelled = 0.0
+            var bestDistance = Double.MAX_VALUE
+            var bestAlong = 0.0
+
+            for (i in 1 until points.size) {
+                val a = points[i - 1]
+                val b = points[i]
+                val ax = (a.lon - lon) * metersPerLon
+                val ay = (a.lat - lat) * metersPerLat
+                val bx = (b.lon - lon) * metersPerLon
+                val by = (b.lat - lat) * metersPerLat
+                val dx = bx - ax
+                val dy = by - ay
+                val denominator = dx * dx + dy * dy
+                val segmentLength = LatviaSpeedZones.distanceMeters(a.lat, a.lon, b.lat, b.lon).toDouble()
+
+                if (denominator > 0.01) {
+                    val t = ((-ax * dx - ay * dy) / denominator).coerceIn(0.0, 1.0)
+                    val px = ax + t * dx
+                    val py = ay + t * dy
+                    val distance = kotlin.math.sqrt(px * px + py * py)
+                    if (distance < bestDistance) {
+                        bestDistance = distance
+                        bestAlong = travelled + segmentLength * t
+                    }
+                }
+                travelled += segmentLength
+            }
+            return if (bestDistance == Double.MAX_VALUE) null else bestDistance to bestAlong
+        }
+
+        fun findRouteMatch(standard: SpeedZone, custom: SpeedZone): RouteMatch? {
+            val points = custom.routePoints
+            if (points.size < 2) return null
+
+            val nearestA = closestPointOnTrack(standard.latA, standard.lonA, points) ?: return null
+            val nearestB = closestPointOnTrack(standard.latB, standard.lonB, points) ?: return null
+            val routeLength = custom.lengthKm().toDouble() * 1000.0
+            if (routeLength < 100.0) return null
+
+            // The two standard gates must lie near clearly different parts of the
+            // recorded track. This avoids matching both gates to one short section.
+            val alongSeparation = kotlin.math.abs(nearestA.second - nearestB.second)
+            if (alongSeparation < routeLength * 0.55) return null
+
+            // Try both travel directions. The lower endpoint overrun is the more
+            // plausible orientation of the built-in A/B gates on the user's track.
+            val forwardOverrun = nearestA.second + (routeLength - nearestB.second)
+            val reverseOverrun = (routeLength - nearestA.second) + nearestB.second
+            val reverse = reverseOverrun < forwardOverrun
+            val endOverrun = minOf(forwardOverrun, reverseOverrun)
+            val maxGateGap = maxOf(nearestA.first, nearestB.first)
+
+            // Keep a reasonably broad candidate window; the list is ranked so the
+            // user can inspect likely matches instead of accepting an automatic link.
+            if (maxGateGap > 4000.0) return null
+
+            val meanGateGap = (nearestA.first + nearestB.first) / 2.0
+            val score = meanGateGap + endOverrun * 0.30
+            return RouteMatch(
+                standard = standard,
+                custom = custom,
+                gateADistance = nearestA.first,
+                gateBDistance = nearestB.first,
+                direction = if (reverse) "в обратном направлении" else "в прямом направлении",
+                score = score
+            )
         }
 
         val box = LinearLayout(this).apply {
@@ -931,18 +1009,18 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         .showStyled()
                     return@setOnClickListener
                 }
-                val matches = mutableListOf<Triple<SpeedZone, SpeedZone, Double>>()
+                val matches = mutableListOf<RouteMatch>()
                 defaults.forEach { standard ->
                     if (LatviaSpeedZones.getMergedCustomId(this@MainActivity, standard.id) != null) return@forEach
                     customs.filter { it.routePoints.size >= 2 }.forEach { custom ->
-                        val score = endpointMatchScore(standard, custom)
-                        if (score.second <= 4000.0) matches.add(Triple(standard, custom, score.second))
+                        findRouteMatch(standard, custom)?.let(matches::add)
                     }
                 }
-                if (matches.isEmpty()) {
+                val rankedMatches = matches.sortedBy { it.score }.take(15)
+                if (rankedMatches.isEmpty()) {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Совпадений не найдено")
-                        .setMessage("Похожие участки не обнаружены. Ничего не изменено. Если ты уверен, что это один и тот же участок, можно будет проверить его вручную.")
+                        .setMessage("Не нашёл кандидатов, у которых обе встроенные контрольные точки достаточно близко подходят к разным концам твоего GPS-трека. Ничего не изменено. Можно будет связать участок вручную.")
                         .setPositiveButton("ОК", null)
                         .showStyled()
                 } else {
@@ -951,17 +1029,21 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         setPadding(32, 12, 32, 8)
                     }
                     resultBox.addView(TextView(this@MainActivity).apply {
-                        text = "Нашёл похожие участки. Нажми «Объединить» только если это одна и та же дорога и тот же отрезок. После подтверждения твой GPS-трек станет рабочим для стандартного участка."
+                        text = "Кандидаты отсортированы по близости двух встроенных контрольных точек к твоему GPS-треку. Для каждой точки ищется ближайшее место на всей записанной линии, а не только на её концах. Направление проверяется в обе стороны. Это подсказки, не автоматическое подтверждение — перед объединением проверь название и участок."
                         textSize = 14f
                         setPadding(0, 0, 0, 12)
                     })
-                    matches.forEach { (standard, custom, gap) ->
+                    rankedMatches.forEachIndexed { index, match ->
+                        val standard = match.standard
+                        val custom = match.custom
+                        val gateADistance = match.gateADistance
+                        val gateBDistance = match.gateBDistance
                         val card = LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             setPadding(0, 10, 0, 12)
                         }
                         card.addView(TextView(this@MainActivity).apply {
-                            text = "${standard.name}\nБаза: ${String.format(Locale.US, "%.1f", standard.lengthKm())} км\n\nТвой маршрут: ${custom.name}\nТрек: ${String.format(Locale.US, "%.1f", custom.lengthKm())} км • ${custom.routePoints.size} GPS-точек • лимит ${custom.limit} км/ч\nРасхождение концов до ${String.format(Locale.US, "%.1f", gap / 1000.0)} км"
+                            text = "${index + 1}. ${standard.name}\nБаза: ${String.format(Locale.US, "%.1f", standard.lengthKm())} км\n\nТвой маршрут: ${custom.name}\nТрек: ${String.format(Locale.US, "%.1f", custom.lengthKm())} км • ${custom.routePoints.size} GPS-точек • лимит ${custom.limit} км/ч\nБлижайшая точка встроенного входа А до твоего трека: ${String.format(Locale.US, "%.2f", gateADistance / 1000.0)} км\nБлижайшая точка встроенного выхода Б до твоего трека: ${String.format(Locale.US, "%.2f", gateBDistance / 1000.0)} км\nНаправление: ${match.direction}"
                             textSize = 14f
                         })
                         card.addView(Button(this@MainActivity).apply {
