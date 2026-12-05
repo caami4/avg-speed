@@ -46,6 +46,9 @@ class NavAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        wasInSelectedNavigator = false
+        hidePending = false
+        handler.removeCallbacks(hideWidgetRunnable)
         handler.removeCallbacks(foregroundCheckRunnable)
         handler.post(foregroundCheckRunnable)
     }
@@ -187,9 +190,14 @@ class NavAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         handler.removeCallbacks(hideWidgetRunnable)
-        handler.removeCallbacks(foregroundCheckRunnable)
         hidePending = false
         wasInSelectedNavigator = false
+
+        // An accessibility interruption is not the same as the user disabling
+        // this service. Keep the foreground watchdog alive so automatic widget
+        // detection resumes after a transient system interruption.
+        handler.removeCallbacks(foregroundCheckRunnable)
+        handler.post(foregroundCheckRunnable)
     }
 
     override fun onDestroy() {
