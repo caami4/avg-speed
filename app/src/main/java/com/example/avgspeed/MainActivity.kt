@@ -2222,6 +2222,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 setColor(Color.parseColor(color))
                 cornerRadius = 18f
             }
+            // Explicitly override the platform Button tint so the FINISH color is not masked.
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor(color))
             setPadding(18, 22, 18, 22)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
