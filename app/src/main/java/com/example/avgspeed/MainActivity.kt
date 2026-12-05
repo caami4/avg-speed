@@ -1450,8 +1450,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
             while (mergeKeys.hasNext()) {
                 val key = mergeKeys.next()
                 val customId = incomingMerges.optString(key)
-                if (LatviaSpeedZones.defaultZones.any { it.id == key } &&
-                    mergeableZoneIds.contains(customId)) {
+                val isKnownDefault = LatviaSpeedZones.defaultZones.any { it.id == key }
+                val alreadyUsedByAnotherDefault = currentMerges.keys().asSequence()
+                    .filter { it != key }
+                    .any { currentMerges.optString(it) == customId }
+                if (isKnownDefault && mergeableZoneIds.contains(customId) &&
+                    !alreadyUsedByAnotherDefault) {
                     currentMerges.put(key, customId)
                 }
             }
