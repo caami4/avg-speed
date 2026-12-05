@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
@@ -72,19 +73,25 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private var isTracking = false
-    private var startTime = 0L
+    private var startTime = 0L // Wall-clock timestamp for history records.
+    private var measurementStartElapsedRealtime = 0L
+    private var hasFirstGpsFix = false
     private var totalDistance = 0f
-    private var lastLocation: Location? = null
+    private val gpsFixFilter = GpsFixFilter()
+    private val gpsDistanceAccumulator = GpsDistanceAccumulator()
     private var speedLimit = 90
     private var speedTolerance = 0
     private val handler = Handler(Looper.getMainLooper())
     private val timerRunnable = object : Runnable {
         override fun run() {
             if (isTracking) {
-                val elapsedHours = (System.currentTimeMillis() - startTime) / 3600000.0
-                if (elapsedHours > 0.0001) {
-                    val avgSpeed = (totalDistance / 1000.0) / elapsedHours
-                    tvAvgSpeed.text = String.format("%.1f км/ч", avgSpeed)
+                if (hasFirstGpsFix) {
+                    val elapsedMs = (SystemClock.elapsedRealtime() - measurementStartElapsedRealtime).coerceAtLeast(0L)
+                    val elapsedHours = elapsedMs / 3600000.0
+                    if (elapsedHours > 0.0001) {
+                        val avgSpeed = (totalDistance / 1000.0) / elapsedHours
+                        tvAvgSpeed.text = String.format("%.1f км/ч", avgSpeed)
+                    }
                 }
                 handler.postDelayed(this, 500)
             }
@@ -993,15 +1000,18 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 return
             }
             isTracking = true
-            startTime = System.currentTimeMillis()
+            startTime = 0L
+            measurementStartElapsedRealtime = 0L
+            hasFirstGpsFix = false
+            gpsFixFilter.reset()
+            gpsDistanceAccumulator.reset()
             totalDistance = 0f
-            lastLocation = null
+            tvAvgSpeed.text = "0.0 км/ч"
             btnToggle.text = "СТОП"
             btnToggle.setBackgroundColor(Color.parseColor("#D50000"))
             btnToggle.setTextColor(Color.WHITE)
-            tvStatus.text = "Идёт замер..."
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this)
-            handler.post(timerRunnable)
+            tvStatus.text = "Ожидание точного GPS-сигнала..."
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
         } else {
             isTracking = false
             btnToggle.text = "СТАРТ ЗАМЕРА"
@@ -1010,7 +1020,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
             tvStatus.text = "Обычный режим"
             locationManager.removeUpdates(this)
             handler.removeCallbacks(timerRunnable)
-            saveHistoryEntry()
+            if (hasFirstGpsFix) saveHistoryEntry()
+            else tvStatus.text = "Замер отменён: GPS-координаты не получены"
         }
     }
 
@@ -1400,10 +1411,21 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        if (isTracking) {
-            lastLocation?.let { totalDistance += it.distanceTo(location) }
-            lastLocation = location
+        if (!isTracking) return
+        val sample = location.toGpsSample()
+        val decision = gpsFixFilter.accept(sample, SystemClock.elapsedRealtimeNanos())
+        if (!decision.accepted) return
+
+        if (!hasFirstGpsFix) {
+            hasFirstGpsFix = true
+            startTime = System.currentTimeMillis()
+            measurementStartElapsedRealtime = SystemClock.elapsedRealtime()
+            tvStatus.text = "Идёт замер..."
+            handler.removeCallbacks(timerRunnable)
+            handler.post(timerRunnable)
         }
+        gpsDistanceAccumulator.onAccepted(sample, decision)
+        totalDistance = gpsDistanceAccumulator.totalDistanceMeters
     }
 
        override fun onDestroy() {
