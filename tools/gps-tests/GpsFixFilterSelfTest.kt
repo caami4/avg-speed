@@ -70,11 +70,23 @@ object GpsFixFilterSelfTest {
         }
         run {
             val guard = GpsRouteRecordingGuard()
-            check(guard.onDecision(GpsDecision(true, segmentBreak = GpsSegmentBreak.FIRST_FIX)))
+            // If recording starts while GPS was already unavailable, the first fix is only a baseline.
+            check(guard.onDecision(GpsDecision(true, segmentBreak = GpsSegmentBreak.GPS_GAP)))
+            check(guard.isValid)
             check(!guard.onDecision(GpsDecision(true, segmentBreak = GpsSegmentBreak.GPS_GAP)))
             check(!guard.isValid && guard.gapDetected)
             guard.reset()
             check(guard.isValid)
+        }
+        run {
+            val f = GpsFixFilter()
+            val d = f.accept(sample(accuracy = 46f), now)
+            check(!d.accepted && d.rejectReason == GpsRejectReason.POOR_ACCURACY)
+        }
+        run {
+            val f = GpsFixFilter()
+            val d = f.accept(sample(time = now + 5_000_000_000L), now)
+            check(!d.accepted && d.rejectReason == GpsRejectReason.FUTURE_FIX)
         }
         println("GPS filter self-tests passed")
     }
