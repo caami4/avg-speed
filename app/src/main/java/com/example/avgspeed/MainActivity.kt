@@ -1688,6 +1688,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
         btnB.setOnClickListener {
             val stopIntent = Intent(this, FloatingService::class.java).apply { action = "ZONE_TRACK_STOP" }
             if (FloatingService.isRunning) startService(stopIntent)
+            if (prefs.getBoolean("ZONE_TRACK_INVALID", false)) {
+                tvStatus.text = "Запись недействительна: GPS пропадал более 15 секунд. Начните новый трек."
+                Toast.makeText(this, "Трек нельзя сохранить: обнаружен разрыв GPS. Начните запись заново.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val arr = try {
                 org.json.JSONArray(prefs.getString("ZONE_TRACK_POINTS", "[]") ?: "[]")
             } catch (_: Exception) { org.json.JSONArray() }
@@ -1737,7 +1742,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         this,
                         SpeedZone("custom_${System.currentTimeMillis()}", name, first.lat, first.lon, last.lat, last.lon, limit, points)
                     )
-                    prefs.edit().remove("ZONE_TRACK_POINTS").putBoolean("ZONE_TRACK_RECORDING", false).apply()
+                    prefs.edit()
+                        .remove("ZONE_TRACK_POINTS")
+                        .putBoolean("ZONE_TRACK_RECORDING", false)
+                        .putBoolean("ZONE_TRACK_INVALID", false)
+                        .apply()
                     tvStatus.text = "✅ Участок «$name» сохранён: ${points.size} точек, ${String.format(Locale.US, "%.2f", lengthMeters / 1000.0)} км. Обратный маршрут будет распознаваться автоматически."
                     Toast.makeText(this, "Участок сохранён в базе", Toast.LENGTH_LONG).show()
                 }
