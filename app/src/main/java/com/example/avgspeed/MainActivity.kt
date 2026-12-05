@@ -32,6 +32,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.UUID
 import org.json.JSONArray
@@ -1300,9 +1301,24 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private fun importRadarPointsFile(uri: Uri) {
         try {
-            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Файл не удалось прочитать")
-            if (raw.length > 5_000_000) throw IllegalArgumentException("Файл слишком большой (максимум 5 МБ)")
+            val rawBytes = input.use { stream ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 5_000_000) {
+                        throw IllegalArgumentException("Файл слишком большой (максимум 5 МБ)")
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            val raw = String(rawBytes, Charsets.UTF_8)
             val trimmed = raw.trim()
             var incomingPoints = JSONArray()
             var incomingZones = JSONArray()
@@ -1359,7 +1375,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
                 val point = JSONObject(original.toString())
                 val id = point.optString("id").ifBlank { UUID.randomUUID().toString() }
-                if (!knownPointIds.add(id)) continue
+                if (!knownPointIds.add(id)) {
+                    skippedPoints++
+                    continue
+                }
                 point.put("id", id)
                 if (!point.has("name")) point.put("name", "Импортированный радар")
                 currentPoints.put(point)
