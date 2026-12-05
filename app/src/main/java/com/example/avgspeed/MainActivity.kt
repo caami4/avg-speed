@@ -1062,6 +1062,265 @@ class MainActivity : AppCompatActivity(), LocationListener {
         builder.show()
     }
 
+
+    private fun radarPointsArray(): JSONArray {
+        val raw = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+            .getString("RADAR_POINTS_JSON", "[]") ?: "[]"
+        return try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+    }
+
+    private fun updateRadarPointsStatus() {
+        val points = radarPointsArray()
+        val latest = (points.length() - 1 downTo maxOf(0, points.length() - 3))
+            .mapNotNull { index -> points.optJSONObject(index) }
+            .joinToString("\\n") { point ->
+                val name = point.optString("name", "Радар")
+                val lat = point.optDouble("lat", 0.0)
+                val lon = point.optDouble("lon", 0.0)
+                val accuracy = point.optDouble("accuracy", -1.0)
+                val accuracyText = if (accuracy >= 0) " • ±${accuracy.toInt()} м" else ""
+                "$name: ${String.format(Locale.US, "%.6f", lat)}, ${String.format(Locale.US, "%.6f", lon)}$accuracyText"
+            }
+        radarPointsStatus?.text = buildString {
+            append("Сохранено точек: ${points.length()}")
+            if (latest.isNotBlank()) append("\\n\\nПоследние отметки:\\n$latest")
+        }
+    }
+
+    private fun showRadarPointsDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 20, 32, 12)
+        }
+        box.addView(TextView(this).apply {
+            text = "Отмечай место радара отдельным нажатием. Каждая точка сохраняется с координатами, временем, точностью GPS и скоростью, если GPS её сообщает."
+            textSize = 14f
+            setPadding(0, 0, 0, 14)
+        })
+
+        radarPointsStatus = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, 0, 0, 12)
+        }
+        box.addView(radarPointsStatus)
+
+        val btnCapture = Button(this).apply {
+            text = "📍 ЗАПИСАТЬ ТОЧКУ РАДАРА"
+            textSize = 16f
+            isAllCaps = false
+            minHeight = (68 * resources.displayMetrics.density).toInt()
+            setOnClickListener { captureRadarPoint() }
+        }
+        box.addView(btnCapture, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = 10 })
+
+        val transferRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val btnExport = Button(this).apply {
+            text = "📤 ЭКСПОРТ ФАЙЛА"
+            textSize = 12f
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                if (radarPointsArray().length() == 0) {
+                    Toast.makeText(this@MainActivity, "Список точек пока пуст", Toast.LENGTH_SHORT).show()
+                } else {
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(java.util.Date())
+                    radarExportLauncher.launch("AvgSpeedLV_radars_$stamp.json")
+                }
+            }
+        }
+        val btnImport = Button(this).apply {
+            text = "📥 ИМПОРТ ФАЙЛА"
+            textSize = 12f
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                radarImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }
+        }
+        transferRow.addView(btnExport)
+        transferRow.addView(btnImport)
+        box.addView(transferRow)
+
+        val bottomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val btnDeleteLast = Button(this).apply {
+            text = "УДАЛИТЬ ПОСЛЕДНЮЮ"
+            textSize = 11f
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                val points = radarPointsArray()
+                if (points.length() > 0) {
+                    points.remove(points.length() - 1)
+                    getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+                        .putString("RADAR_POINTS_JSON", points.toString()).apply()
+                    updateRadarPointsStatus()
+                    Toast.makeText(this@MainActivity, "Последняя точка удалена", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val btnClear = Button(this).apply {
+            text = "ОЧИСТИТЬ ВСЁ"
+            textSize = 11f
+            isAllCaps = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage("Удалить все сохранённые точки радаров?")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Удалить") { _, _ ->
+                        getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+                            .putString("RADAR_POINTS_JSON", "[]").apply()
+                        updateRadarPointsStatus()
+                    }
+                    .show()
+            }
+        }
+        bottomRow.addView(btnDeleteLast)
+        bottomRow.addView(btnClear)
+        box.addView(bottomRow)
+
+        updateRadarPointsStatus()
+        AlertDialog.Builder(this)
+            .setTitle("📡 Сбор координат радаров")
+            .setView(box)
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun captureRadarPoint() {
+        if (!::locationManager.isInitialized) {
+            Toast.makeText(this, "GPS ещё не готов", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions()
+            return
+        }
+        if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            Toast.makeText(this, "Включи GPS в настройках телефона", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (radarCaptureListener != null) {
+            Toast.makeText(this, "Ожидаю GPS-координаты предыдущей отметки", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        Toast.makeText(this, "Получаю точные GPS-координаты…", Toast.LENGTH_SHORT).show()
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (radarCaptureListener !== this) return
+                locationManager.removeUpdates(this)
+                radarCaptureListener = null
+                radarCaptureTimeout?.let { handler.removeCallbacks(it) }
+                radarCaptureTimeout = null
+                saveRadarPoint(location)
+            }
+        }
+        radarCaptureListener = listener
+        try {
+            locationManager.requestSingleUpdate(LocationManager.GPS_PROVIDER, listener, Looper.getMainLooper())
+        } catch (e: Exception) {
+            radarCaptureListener = null
+            Toast.makeText(this, "Не удалось получить GPS: ${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val timeout = Runnable {
+            radarCaptureListener?.let { locationManager.removeUpdates(it) }
+            radarCaptureListener = null
+            radarCaptureTimeout = null
+            Toast.makeText(this, "GPS не ответил. Повтори отметку, когда появится сигнал.", Toast.LENGTH_LONG).show()
+        }
+        radarCaptureTimeout = timeout
+        handler.postDelayed(timeout, 12_000L)
+    }
+
+    private fun saveRadarPoint(location: Location) {
+        val points = radarPointsArray()
+        val accuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else -1.0
+        val point = JSONObject().apply {
+            put("id", UUID.randomUUID().toString())
+            put("name", "Радар ${points.length() + 1}")
+            put("lat", location.latitude)
+            put("lon", location.longitude)
+            put("accuracy", accuracy)
+            put("timestamp", location.time)
+            put("speedKmh", if (location.hasSpeed()) (location.speed * 3.6f).toDouble() else JSONObject.NULL)
+        }
+        points.put(point)
+        getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+            .putString("RADAR_POINTS_JSON", points.toString()).apply()
+        updateRadarPointsStatus()
+
+        val accuracyText = if (accuracy >= 0) " (точность ±${accuracy.toInt()} м)" else ""
+        Toast.makeText(this, "Точка сохранена: ${String.format(Locale.US, "%.6f", location.latitude)}, ${String.format(Locale.US, "%.6f", location.longitude)}$accuracyText", Toast.LENGTH_LONG).show()
+    }
+
+    private fun buildRadarPointsExport(): String {
+        val points = radarPointsArray()
+        return JSONObject().apply {
+            put("format", "AvgSpeedLV.RadarPoints")
+            put("version", 1)
+            put("exportedAt", System.currentTimeMillis())
+            put("points", points)
+        }.toString(2)
+    }
+
+    private fun importRadarPointsFile(uri: Uri) {
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IllegalStateException("Файл не удалось прочитать")
+            val trimmed = raw.trim()
+            val incoming = if (trimmed.startsWith("[")) {
+                JSONArray(trimmed)
+            } else {
+                val root = JSONObject(trimmed)
+                if (root.optString("format").isNotBlank() &&
+                    root.optString("format") != "AvgSpeedLV.RadarPoints") {
+                    throw IllegalArgumentException("Это файл другого формата AvgSpeed")
+                }
+                root.optJSONArray("points") ?: throw IllegalArgumentException("В файле нет списка точек")
+            }
+
+            val current = radarPointsArray()
+            val knownIds = mutableSetOf<String>()
+            for (i in 0 until current.length()) {
+                current.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let(knownIds::add)
+            }
+
+            var added = 0
+            for (i in 0 until incoming.length()) {
+                val original = incoming.optJSONObject(i) ?: continue
+                val lat = original.optDouble("lat", Double.NaN)
+                val lon = original.optDouble("lon", Double.NaN)
+                if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
+
+                val point = JSONObject(original.toString())
+                val id = point.optString("id").ifBlank { UUID.randomUUID().toString() }
+                if (!knownIds.add(id)) continue
+                point.put("id", id)
+                if (!point.has("name")) point.put("name", "Импортированный радар")
+                current.put(point)
+                added++
+            }
+
+            getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+                .putString("RADAR_POINTS_JSON", current.toString()).apply()
+            updateRadarPointsStatus()
+            Toast.makeText(this, "Импортировано точек: $added", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка импорта: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onLocationChanged(location: Location) {
         if (isTracking) {
             lastLocation?.let { totalDistance += it.distanceTo(location) }
@@ -1072,6 +1331,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
        override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(timerRunnable)
+        radarCaptureTimeout?.let { handler.removeCallbacks(it) }
+        radarCaptureListener?.let { listener ->
+            if (::locationManager.isInitialized) locationManager.removeUpdates(listener)
+        }
+        radarCaptureListener = null
         if (::locationManager.isInitialized) {
             locationManager.removeUpdates(this)
         }
