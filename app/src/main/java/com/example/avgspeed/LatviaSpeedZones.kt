@@ -170,6 +170,20 @@ object LatviaSpeedZones {
                 if (customId.isNotBlank()) result[key] = customId
             }
         } catch (_: Exception) {}
+        // User-confirmed match: the saved 667-point route "Мой участок22333"
+        // is the Annenieki–Jaunbērze section. Link it when that route exists locally.
+        val knownAnneniekiTrackId = "custom_1796442959767"
+        val hasKnownTrack = getCustomZones(ctx).any {
+            it.id == knownAnneniekiTrackId && it.routePoints.size == 667
+        }
+        if (hasKnownTrack && !result.containsKey("ANNE_JAUN") &&
+            result.values.none { it == knownAnneniekiTrackId }) {
+            result["ANNE_JAUN"] = knownAnneniekiTrackId
+            val obj = JSONObject()
+            result.forEach { (key, value) -> obj.put(key, value) }
+            ctx.getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+                .edit().putString("ZONE_MERGED_DEFAULTS_JSON", obj.toString()).apply()
+        }
         return result
     }
 
