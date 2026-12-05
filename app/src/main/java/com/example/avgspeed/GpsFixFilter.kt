@@ -130,14 +130,22 @@ class GpsRouteRecordingGuard {
         private set
     var gapDetected = false
         private set
+    private var hasRecordingFix = false
 
     fun onDecision(decision: GpsDecision): Boolean {
-        if (decision.accepted && decision.segmentBreak == GpsSegmentBreak.GPS_GAP) {
+        if (!decision.accepted || !isValid) return isValid
+        // The first accepted fix establishes the recording's own baseline.
+        if (!hasRecordingFix) {
+            hasRecordingFix = true
+            return true
+        }
+        if (decision.segmentBreak == GpsSegmentBreak.GPS_GAP) {
             isValid = false
             gapDetected = true
         }
         return isValid
     }
 
-    fun reset() { isValid = true; gapDetected = false }
+    fun invalidate() { isValid = false; gapDetected = true }
+    fun reset() { isValid = true; gapDetected = false; hasRecordingFix = false }
 }
