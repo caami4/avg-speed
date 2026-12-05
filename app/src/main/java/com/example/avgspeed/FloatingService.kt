@@ -425,7 +425,7 @@ class FloatingService : Service() {
             // When no measurement or route recording needs GPS, release the
             // foreground service as well as the location subscription.
             if (!isTracking && !isRecordingZoneTrack) {
-                stopSelf()
+                stopSelf(startId)
             }
             return START_NOT_STICKY
         }
