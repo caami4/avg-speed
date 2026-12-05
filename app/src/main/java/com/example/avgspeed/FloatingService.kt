@@ -368,10 +368,11 @@ class FloatingService : Service() {
                 val elapsedMillis = (SystemClock.elapsedRealtime() - zonePassStartElapsedRealtime).coerceAtLeast(0L)
                 val hours = elapsedMillis / 3600000.0
                 val avg = if (hours > 0.0001) (zonePassDistance / 1000.0) / hours else 0.0
-                TripHistory.save(
+                TripHistory.saveWithDuration(
                     context = this,
                     distanceMeters = zonePassDistance,
-                    startedAtMillis = zonePassStartTime,
+                    durationMillis = elapsedMillis,
+                    finishedAtMillis = System.currentTimeMillis(),
                     label = "Радар: ${pass.zone.name}"
                 )
                 Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep()
@@ -760,10 +761,11 @@ class FloatingService : Service() {
 }
     private fun stopTrackingAndSave(saveToHistory: Boolean) {
         if (saveToHistory && hasFirstFix) {
-            TripHistory.save(
+            TripHistory.saveWithDuration(
                 context = this,
                 distanceMeters = totalDistance,
-                startedAtMillis = startTime,
+                durationMillis = (SystemClock.elapsedRealtime() - measurementStartElapsedRealtime).coerceAtLeast(0L),
+                finishedAtMillis = System.currentTimeMillis(),
                 label = "Плавающий кружок"
             )
         }
