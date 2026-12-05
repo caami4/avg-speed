@@ -518,6 +518,11 @@ class FloatingService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("ZONE_TRACK_RECORDING", false)) {
+            // A service restart loses the previous GPS baseline; never join old and new points.
+            routeRecordingGuard.invalidate()
+            prefs.edit().putBoolean("ZONE_TRACK_INVALID", true).apply()
+        }
 
         rootContainer = FrameLayout(this)
 
