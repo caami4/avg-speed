@@ -1071,6 +1071,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private fun updateRadarPointsStatus() {
         val points = radarPointsArray()
+        val zonesCount = LatviaSpeedZones.getCustomZones(this).size
         val latest = (points.length() - 1 downTo maxOf(0, points.length() - 3))
             .mapNotNull { index -> points.optJSONObject(index) }
             .joinToString("\\n") { point ->
@@ -1082,7 +1083,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 "$name: ${String.format(Locale.US, "%.6f", lat)}, ${String.format(Locale.US, "%.6f", lon)}$accuracyText"
             }
         radarPointsStatus?.text = buildString {
-            append("Сохранено точек: ${points.length()}")
+            append("Отдельных точек: ${points.length()} • GPS-участков: $zonesCount")
             if (latest.isNotBlank()) append("\\n\\nПоследние отметки:\\n$latest")
         }
     }
@@ -1212,7 +1213,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         // at the tap, rather than a later fix received after the vehicle has moved on.
         try {
             val lastFix = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            if (lastFix != null && System.currentTimeMillis() - lastFix.time in 0L..4_000L &&
+            if (lastFix != null && System.currentTimeMillis() - lastFix.time in 0L..2_000L &&
                 (!lastFix.hasAccuracy() || lastFix.accuracy <= 60f)) {
                 saveRadarPoint(lastFix)
                 return
