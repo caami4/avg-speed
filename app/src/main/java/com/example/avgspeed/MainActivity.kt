@@ -1009,10 +1009,16 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         .showStyled()
                     return@setOnClickListener
                 }
+                val alreadyLinkedCustomIds = defaults.mapNotNull { standard ->
+                    LatviaSpeedZones.getMergedCustomId(this@MainActivity, standard.id)
+                }.toSet()
+                val availableCustoms = customs.filter {
+                    it.routePoints.size >= 2 && !alreadyLinkedCustomIds.contains(it.id)
+                }
                 val matches = mutableListOf<RouteMatch>()
                 defaults.forEach { standard ->
                     if (LatviaSpeedZones.getMergedCustomId(this@MainActivity, standard.id) != null) return@forEach
-                    customs.filter { it.routePoints.size >= 2 }.forEach { custom ->
+                    availableCustoms.forEach { custom ->
                         findRouteMatch(standard, custom)?.let(matches::add)
                     }
                 }
