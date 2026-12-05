@@ -1126,8 +1126,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
             isAllCaps = false
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
-                if (radarPointsArray().length() == 0) {
-                    Toast.makeText(this@MainActivity, "Список точек пока пуст", Toast.LENGTH_SHORT).show()
+                if (radarPointsArray().length() == 0 &&
+                    LatviaSpeedZones.getCustomZones(this@MainActivity).isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Пока нет сохранённых точек или GPS-участков", Toast.LENGTH_SHORT).show()
                 } else {
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(java.util.Date())
                     radarExportLauncher.launch("AvgSpeedLV_radar_data_$stamp.json")
@@ -1189,7 +1190,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         updateRadarPointsStatus()
         AlertDialog.Builder(this)
-            .setTitle("📡 Сбор координат радаров")
+            .setTitle("📡 Сбор координат и перенос базы")
             .setView(box)
             .setNegativeButton("Закрыть", null)
             .show()
