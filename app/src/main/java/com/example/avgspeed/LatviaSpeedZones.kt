@@ -91,8 +91,6 @@ object LatviaSpeedZones {
         // zones without routePoints are never indexed for automatic recognition.
         SpeedZone("A2_3", "A2: Bērzkrogs – Smiltenes aplis", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 30.9f),
         SpeedZone("A9_4", "A9: Apšupe – Tiltiņi", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 17.6f),
-        SpeedZone("A4_3", "A4: Baltezers – Saulkalne (P4 – Mazā Jugla)", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 3.8f),
-        SpeedZone("A4_4", "A4: Baltezers – Saulkalne (P5 – A6)", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.4f),
         SpeedZone("P80_2", "P80: P32 – Kokneses aplis", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 19.2f),
         SpeedZone("A12_1", "A12: Varakļāni – Kristceļi", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 7.6f),
         SpeedZone("A12_2", "A12: Greiškāni – A12 108. km", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 1.8f),
@@ -103,9 +101,8 @@ object LatviaSpeedZones {
         SpeedZone("A10_3", "A10: Varkaļi – Spuņciems", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 6.7f),
         SpeedZone("A10_4", "A10: Gulbju ezers – Usma", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.8f),
         SpeedZone("A13_1", "A13: Kovališki – Rušeņica", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 6.8f),
-        SpeedZone("P128_2", "P128: Ragaciems – Klapkalnciems (Tavs Auto catalog)", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.8f),
         SpeedZone("ANNE_JAUN", "Annenieki – Jaunbērze", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 17.7f),
-        SpeedZone("P128_RAG_KLAP", "P128: Ragaciems – Klapkalnciems (confirmed active)", 0.0, 0.0, 0.0, 0.0, 90, publishedLengthKm = 5.8f)
+
     )
 
     fun getCustomZones(ctx: Context): MutableList<SpeedZone> {
