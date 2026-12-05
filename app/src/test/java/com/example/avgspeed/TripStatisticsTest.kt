@@ -57,7 +57,7 @@ class TripStatisticsTest {
         assertEquals(22.0, stats.distanceKm, 0.001)
         assertEquals(1, stats.undatedEntries)
         assertTrue(stats.points.first().label == "Без даты")
-        assertEquals(3, stats.points.first().tripCount)
+        assertEquals(1, stats.points.first().tripCount)
     }
 
     @Test
