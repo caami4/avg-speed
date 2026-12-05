@@ -151,8 +151,13 @@ object LatviaSpeedZones {
         return result
     }
 
-    fun getMergedCustomId(ctx: Context, defaultZoneId: String): String? =
-        getMergedZoneIds(ctx)[defaultZoneId]
+    fun getMergedCustomId(ctx: Context, defaultZoneId: String): String? {
+        // Ignore stale links whose custom route was deleted or has no usable GPS geometry.
+        // Such a standard zone must remain available for manual linking.
+        val customId = getMergedZoneIds(ctx)[defaultZoneId] ?: return null
+        val custom = getCustomZones(ctx).firstOrNull { it.id == customId }
+        return customId.takeIf { custom != null && custom.routePoints.size >= 2 }
+    }
 
     fun replaceDefaultWithCustom(ctx: Context, defaultZoneId: String, customZoneId: String) {
         val defaultExists = defaultZones.any { it.id == defaultZoneId }
