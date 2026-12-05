@@ -91,20 +91,25 @@ class FloatingService : Service() {
             if (gpsUpdatesRequested) {
                 fusedClient.removeLocationUpdates(locationCallback)
                 gpsUpdatesRequested = false
+                gpsRequestIntervalMillis = 0L
             }
             return
         }
 
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
 
-        if (!gpsUpdatesRequested) {
-            val interval = if (isTracking || isRecordingZoneTrack) 1000L else 1500L
+        val interval = if (isTracking || isRecordingZoneTrack) 1000L else 1500L
+        if (!gpsUpdatesRequested || gpsRequestIntervalMillis != interval) {
+            if (gpsUpdatesRequested) {
+                fusedClient.removeLocationUpdates(locationCallback)
+            }
             val minInterval = if (isTracking || isRecordingZoneTrack) 500L else 1000L
             val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, interval)
                 .setMinUpdateIntervalMillis(minInterval)
                 .build()
             fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
             gpsUpdatesRequested = true
+            gpsRequestIntervalMillis = interval
         }
     }
 
@@ -123,6 +128,7 @@ class FloatingService : Service() {
     private var lastLocation: Location? = null
     private var lastProcessedLocation: Location? = null
     private var gpsUpdatesRequested = false
+    private var gpsRequestIntervalMillis = 0L
     private var lastMoveTime = 0L
     private var lastVoiceTime = 0L
     private var isRecordingZoneTrack = false
@@ -825,6 +831,7 @@ class FloatingService : Service() {
         handler.removeCallbacks(timerRunnable)
         fusedClient.removeLocationUpdates(locationCallback)
         gpsUpdatesRequested = false
+        gpsRequestIntervalMillis = 0L
         tts?.shutdown()
         hideWidgetView()
     }
