@@ -1345,7 +1345,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
             var addedPoints = 0
             var skippedPoints = 0
             for (i in 0 until incomingPoints.length()) {
-                val original = incomingPoints.optJSONObject(i) ?: run { skippedPoints++; continue }
+                val original = incomingPoints.optJSONObject(i)
+                if (original == null) {
+                    skippedPoints++
+                    continue
+                }
                 val lat = original.optDouble("lat", Double.NaN)
                 val lon = original.optDouble("lon", Double.NaN)
                 if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
@@ -1373,7 +1377,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
             var addedZones = 0
             var skippedZones = 0
             for (i in 0 until incomingZones.length()) {
-                val zone = incomingZones.optJSONObject(i) ?: run { skippedZones++; continue }
+                val zone = incomingZones.optJSONObject(i)
+                if (zone == null) {
+                    skippedZones++
+                    continue
+                }
                 val id = zone.optString("id").trim()
                 val name = zone.optString("name").trim()
                 val latA = zone.optDouble("latA", Double.NaN)
