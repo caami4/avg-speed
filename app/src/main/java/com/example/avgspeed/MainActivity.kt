@@ -2,6 +2,7 @@ package com.example.avgspeed
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.Intent
@@ -54,6 +55,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private var radarPointsStatus: TextView? = null
     private var radarCaptureListener: LocationListener? = null
     private var radarCaptureTimeout: Runnable? = null
+    private var autoNavWidgetSwitch: Switch? = null
+    private var autoNavPermissionStatus: TextView? = null
+    private var suppressAutoNavSwitchCallback = false
 
     private val radarExportLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -729,25 +733,30 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val swAutoNavWidget = Switch(this).apply {
             text = "🚗 Автопоказ виджета с навигатором"
             textSize = 13f
-            isChecked = prefs.getBoolean("AUTO_NAV_WIDGET", false)
-            setPadding(0, 12, 0, 6)
+            isChecked = prefs.getBoolean("AUTO_NAV_WIDGET", false) &&
+                isNavServiceEnabled() && hasOverlayPermission()
+            setPadding(0, 12, 0, 4)
             setOnCheckedChangeListener { _, enabled ->
-                prefs.edit().putBoolean("AUTO_NAV_WIDGET", enabled).apply()
-                if (enabled && !isNavServiceEnabled()) {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Нужно разрешение Android")
-                        .setMessage("Для автоматического появления кружка включи службу AvgSpeed LV в настройках специальных возможностей. После включения вернись в приложение.")
-                        .setPositiveButton("Открыть настройки") { _, _ ->
-                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        }
-                        .setNegativeButton("Позже", null)
-                        .showStyled()
-                }
-                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                if (suppressAutoNavSwitchCallback) return@setOnCheckedChangeListener
+                if (enabled) {
+                    beginAutoNavWidgetEnable(prefs)
+                } else {
+                    prefs.edit()
+                        .putBoolean("AUTO_NAV_WIDGET", false)
+                        .remove("AUTO_NAV_WIDGET_PENDING_STAGE")
+                        .apply()
+                    updateAutoNavPermissionUi(prefs)
                 }
             }
-        }
+        }.also { autoNavWidgetSwitch = it }
+
+        val tvAutoNavStatus = TextView(this).apply {
+            textSize = 11f
+            setPadding(0, 0, 0, 8)
+            setTextColor(Color.GRAY)
+        }.also { autoNavPermissionStatus = it }
+        updateAutoNavPermissionUi(prefs)
+
         val tvNavHideDelay = TextView(this).apply {
             text = "Задержка скрытия виджета: ${prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)} сек."
             textSize = 13f
@@ -835,7 +844,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         addSettingsSection("ПОВЕДЕНИЕ")
-        listOf(swAutoNavWidget, tvNavHideDelay, seekNavHideDelay, btnChooseNavApps).forEach { box.addView(it) }
+        listOf(swAutoNavWidget, tvAutoNavStatus, tvNavHideDelay, seekNavHideDelay, btnChooseNavApps).forEach { box.addView(it) }
 
         addSettingsSection("ВНЕШНИЙ ВИД ВИДЖЕТА")
         listOf(widgetStyleLabel, widgetStyleGroup, tvSizeLabel, seekSize, sizeRangeLabels, tvAlphaLabel, seekAlpha).forEach { box.addView(it) }
@@ -2231,10 +2240,168 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val pendingStage = prefs.getString("AUTO_NAV_WIDGET_PENDING_STAGE", null)
+
+        if (pendingStage != null) {
+            completePendingAutoNavWidgetEnable(prefs, pendingStage)
+        } else {
+            val wasEnabled = prefs.getBoolean("AUTO_NAV_WIDGET", false)
+            if (wasEnabled && (!isNavServiceEnabled() || !hasOverlayPermission())) {
+                prefs.edit().putBoolean("AUTO_NAV_WIDGET", false).apply()
+                Toast.makeText(
+                    this,
+                    "Автопоказ выключен: Android отключил необходимое разрешение. Проверь специальные возможности и отображение поверх окон.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            updateAutoNavPermissionUi(prefs)
+        }
+    }
+
+    private fun hasOverlayPermission(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+    }
+
     private fun isNavServiceEnabled(): Boolean {
-        val expected = "$packageName/${NavAccessibilityService::class.java.canonicalName}"
-        val enabledServices = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val target = ComponentName(this, NavAccessibilityService::class.java)
+
+        return enabledServices.split(':').any { flattened ->
+            val component = ComponentName.unflattenFromString(flattened.trim())
+            component?.packageName == target.packageName &&
+                component.className == target.className
+        }
+    }
+
+    private fun updateAutoNavPermissionUi(prefs: android.content.SharedPreferences) {
+        val serviceEnabled = isNavServiceEnabled()
+        val overlayEnabled = hasOverlayPermission()
+        val configured = prefs.getBoolean("AUTO_NAV_WIDGET", false)
+        val actuallyEnabled = configured && serviceEnabled && overlayEnabled
+
+        suppressAutoNavSwitchCallback = true
+        autoNavWidgetSwitch?.isChecked = actuallyEnabled
+        suppressAutoNavSwitchCallback = false
+
+        autoNavPermissionStatus?.apply {
+            text = when {
+                !serviceEnabled -> "Не включена служба специальных возможностей AvgSpeed LV."
+                !overlayEnabled -> "Не выдано разрешение на отображение поверх других окон."
+                actuallyEnabled -> "Автопоказ включён. Все необходимые разрешения доступны."
+                else -> "Разрешения готовы. Включи переключатель для автопоказа."
+            }
+            setTextColor(
+                if (actuallyEnabled) Color.parseColor("#00C853")
+                else if (serviceEnabled && overlayEnabled) Color.GRAY
+                else Color.parseColor("#D97706")
+            )
+        }
+    }
+
+    private fun beginAutoNavWidgetEnable(prefs: android.content.SharedPreferences) {
+        // Keep the feature OFF until Android has granted every required permission.
+        prefs.edit().putBoolean("AUTO_NAV_WIDGET", false).apply()
+
+        if (!isNavServiceEnabled()) {
+            prefs.edit().putString("AUTO_NAV_WIDGET_PENDING_STAGE", "ACCESSIBILITY").apply()
+            updateAutoNavPermissionUi(prefs)
+            AlertDialog.Builder(this)
+                .setTitle("Нужно разрешение Android")
+                .setMessage("Для автопоказа включи службу AvgSpeed LV в настройках специальных возможностей. После этого вернись в приложение — разрешение будет проверено автоматически.")
+                .setPositiveButton("Открыть настройки") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                .setNegativeButton("Позже") { _, _ ->
+                    clearPendingAutoNavEnable(prefs)
+                }
+                .setOnCancelListener {
+                    clearPendingAutoNavEnable(prefs)
+                }
+                .showStyled()
+            return
+        }
+
+        if (!hasOverlayPermission()) {
+            prefs.edit().putString("AUTO_NAV_WIDGET_PENDING_STAGE", "OVERLAY").apply()
+            updateAutoNavPermissionUi(prefs)
+            openOverlayPermissionSettings()
+            return
+        }
+
+        activateAutoNavWidget(prefs)
+    }
+
+    private fun openOverlayPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        }
+    }
+
+    private fun completePendingAutoNavWidgetEnable(
+        prefs: android.content.SharedPreferences,
+        stage: String
+    ) {
+        when (stage) {
+            "ACCESSIBILITY" -> {
+                if (!isNavServiceEnabled()) {
+                    clearPendingAutoNavEnable(prefs)
+                    Toast.makeText(
+                        this,
+                        "Разрешение специальных возможностей не выдано. Автопоказ остался выключен.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
+                if (!hasOverlayPermission()) {
+                    prefs.edit().putString("AUTO_NAV_WIDGET_PENDING_STAGE", "OVERLAY").apply()
+                    updateAutoNavPermissionUi(prefs)
+                    openOverlayPermissionSettings()
+                    return
+                }
+                activateAutoNavWidget(prefs)
+            }
+            "OVERLAY" -> {
+                if (!isNavServiceEnabled() || !hasOverlayPermission()) {
+                    clearPendingAutoNavEnable(prefs)
+                    Toast.makeText(
+                        this,
+                        "Не все разрешения выданы. Автопоказ остался выключен.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
+                activateAutoNavWidget(prefs)
+            }
+            else -> clearPendingAutoNavEnable(prefs)
+        }
+    }
+
+    private fun activateAutoNavWidget(prefs: android.content.SharedPreferences) {
+        prefs.edit()
+            .putBoolean("AUTO_NAV_WIDGET", true)
+            .remove("AUTO_NAV_WIDGET_PENDING_STAGE")
+            .apply()
+        updateAutoNavPermissionUi(prefs)
+        Toast.makeText(this, "Автопоказ виджета включён", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun clearPendingAutoNavEnable(prefs: android.content.SharedPreferences) {
+        prefs.edit()
+            .putBoolean("AUTO_NAV_WIDGET", false)
+            .remove("AUTO_NAV_WIDGET_PENDING_STAGE")
+            .apply()
+        updateAutoNavPermissionUi(prefs)
     }
 
     private fun showNavAppsPickerDialog(prefs: android.content.SharedPreferences) {
