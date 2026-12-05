@@ -1208,6 +1208,18 @@ class MainActivity : AppCompatActivity(), LocationListener {
             Toast.makeText(this, "Включи GPS в настройках телефона", Toast.LENGTH_LONG).show()
             return
         }
+        // Prefer a fresh cached fix so a tap near a camera records the position
+        // at the tap, rather than a later fix received after the vehicle has moved on.
+        try {
+            val lastFix = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            if (lastFix != null && System.currentTimeMillis() - lastFix.time in 0L..4_000L &&
+                (!lastFix.hasAccuracy() || lastFix.accuracy <= 60f)) {
+                saveRadarPoint(lastFix)
+                return
+            }
+        } catch (_: SecurityException) {
+            // Continue with the single-update request below.
+        }
         if (radarCaptureListener != null) {
             Toast.makeText(this, "Ожидаю GPS-координаты предыдущей отметки", Toast.LENGTH_SHORT).show()
             return
