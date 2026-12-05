@@ -1302,6 +1302,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         try {
             val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 ?: throw IllegalStateException("Файл не удалось прочитать")
+            if (raw.length > 5_000_000) throw IllegalArgumentException("Файл слишком большой (максимум 5 МБ)")
             val trimmed = raw.trim()
             var incomingPoints = JSONArray()
             var incomingZones = JSONArray()
@@ -1331,6 +1332,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 incomingMerges = root.optJSONObject("mergedDefaults") ?: JSONObject()
             }
 
+            if (incomingPoints.length() > 10_000) throw IllegalArgumentException("Слишком много отдельных GPS-точек (максимум 10 000)")
+            if (incomingZones.length() > 500) throw IllegalArgumentException("Слишком много GPS-участков (максимум 500)")
+
             val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
             val currentPoints = radarPointsArray()
             val knownPointIds = mutableSetOf<String>()
@@ -1339,11 +1343,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
 
             var addedPoints = 0
+            var skippedPoints = 0
             for (i in 0 until incomingPoints.length()) {
-                val original = incomingPoints.optJSONObject(i) ?: continue
+                val original = incomingPoints.optJSONObject(i) ?: run { skippedPoints++; continue }
                 val lat = original.optDouble("lat", Double.NaN)
                 val lon = original.optDouble("lon", Double.NaN)
-                if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
+                if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+                    skippedPoints++
+                    continue
+                }
 
                 val point = JSONObject(original.toString())
                 val id = point.optString("id").ifBlank { UUID.randomUUID().toString() }
@@ -1363,18 +1371,39 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
 
             var addedZones = 0
+            var skippedZones = 0
             for (i in 0 until incomingZones.length()) {
-                val zone = incomingZones.optJSONObject(i) ?: continue
-                val id = zone.optString("id")
+                val zone = incomingZones.optJSONObject(i) ?: run { skippedZones++; continue }
+                val id = zone.optString("id").trim()
+                val name = zone.optString("name").trim()
                 val latA = zone.optDouble("latA", Double.NaN)
                 val lonA = zone.optDouble("lonA", Double.NaN)
                 val latB = zone.optDouble("latB", Double.NaN)
                 val lonB = zone.optDouble("lonB", Double.NaN)
-                if (id.isBlank() || !latA.isFinite() || !lonA.isFinite() ||
-                    !latB.isFinite() || !lonB.isFinite() ||
+                val limit = zone.optInt("limit", 90)
+                val route = zone.optJSONArray("routePoints")
+                var validRoute = route == null || route.length() == 0 || route.length() >= 2
+                if (route != null && route.length() > 20_000) validRoute = false
+                if (route != null && validRoute) {
+                    for (j in 0 until route.length()) {
+                        val point = route.optJSONObject(j)
+                        val lat = point?.optDouble("lat", Double.NaN) ?: Double.NaN
+                        val lon = point?.optDouble("lon", Double.NaN) ?: Double.NaN
+                        if (!lat.isFinite() || !lon.isFinite() ||
+                            lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+                            validRoute = false
+                            break
+                        }
+                    }
+                }
+                if (id.isBlank() || id.length > 128 || name.isBlank() || name.length > 120 ||
+                    !latA.isFinite() || !lonA.isFinite() || !latB.isFinite() || !lonB.isFinite() ||
                     latA !in -90.0..90.0 || latB !in -90.0..90.0 ||
                     lonA !in -180.0..180.0 || lonB !in -180.0..180.0 ||
-                    !knownZoneIds.add(id)) continue
+                    limit !in 30..130 || !validRoute || !knownZoneIds.add(id)) {
+                    skippedZones++
+                    continue
+                }
 
                 currentZones.put(JSONObject(zone.toString()))
                 addedZones++
@@ -1383,12 +1412,19 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val currentMerges = try {
                 JSONObject(prefs.getString("ZONE_MERGED_DEFAULTS_JSON", "{}") ?: "{}")
             } catch (_: Exception) { JSONObject() }
+            val mergeableZoneIds = mutableSetOf<String>()
+            for (i in 0 until currentZones.length()) {
+                val zone = currentZones.optJSONObject(i) ?: continue
+                if ((zone.optJSONArray("routePoints")?.length() ?: 0) >= 2) {
+                    mergeableZoneIds.add(zone.optString("id"))
+                }
+            }
             val mergeKeys = incomingMerges.keys()
             while (mergeKeys.hasNext()) {
                 val key = mergeKeys.next()
                 val customId = incomingMerges.optString(key)
                 if (LatviaSpeedZones.defaultZones.any { it.id == key } &&
-                    knownZoneIds.contains(customId)) {
+                    mergeableZoneIds.contains(customId)) {
                     currentMerges.put(key, customId)
                 }
             }
@@ -1402,7 +1438,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             updateRadarPointsStatus()
             Toast.makeText(
                 this,
-                "Импортировано: точек $addedPoints, участков $addedZones",
+                "Импортировано: точек $addedPoints, участков $addedZones. Пропущено: $skippedPoints точек, $skippedZones участков.",
                 Toast.LENGTH_LONG
             ).show()
         } catch (e: Exception) {
