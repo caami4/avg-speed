@@ -286,6 +286,26 @@ class MainActivity : AppCompatActivity(), LocationListener {
         bottomRow.addView(btnQuickZones)
         bottomRow.addView(btnHistory)
 
+        val btnStatistics = Button(this).apply {
+            text = "📈  СТАТИСТИКА ПОЕЗДОК"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#164E63"), Color.parseColor("#263B75"))
+            ).apply {
+                cornerRadius = 20f
+                setStroke(2, Color.parseColor("#3A718B"))
+            }
+            setPadding(20, 20, 20, 20)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 10 }
+            setOnClickListener { showStatisticsDialog() }
+        }
+
         val btnRadarPoints = Button(this).apply {
             text = "📡 СБОР ТОЧЕК РАДАРОВ • ФАЙЛ"
             textSize = 14f
@@ -349,7 +369,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 listOf(
             tvAvgSpeed, tvStatus, btnToggle,
             tvLimitLabel, limitRow, tolRow,
-            btnOverlay, btnCloseOverlay, bottomRow, btnRadarPoints, btnRadarRegistry
+            btnOverlay, btnCloseOverlay, bottomRow, btnStatistics, btnRadarPoints, btnRadarRegistry
         ).forEach { layout.addView(it) }
 
         styleMainScreen(layout, tvAvgSpeed, tvStatus, tvLimitLabel, limitRow, tolRow, isLight, prefs.getFloat("UI_SCALE", 1.0f))
@@ -1056,6 +1076,339 @@ class MainActivity : AppCompatActivity(), LocationListener {
         builder.show()
     }
 
+
+    private fun showStatisticsDialog() {
+        var selectedPeriod = StatsPeriod.MONTH
+        fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+        val darkBackground = Color.parseColor("#0D1117")
+        val cardBackground = Color.parseColor("#161F2A")
+        val strokeColor = Color.parseColor("#2D3B4B")
+        val mainText = Color.WHITE
+        val mutedText = Color.parseColor("#9CA3AF")
+        val green = Color.parseColor("#00D39A")
+        val blue = Color.parseColor("#40C4FF")
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(darkBackground)
+        }
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(12))
+            setBackgroundColor(darkBackground)
+        }
+        scroll.addView(screen)
+
+        screen.addView(TextView(this).apply {
+            text = "ТВОИ ПОЕЗДКИ"
+            textSize = 21f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(mainText)
+        })
+        screen.addView(TextView(this).apply {
+            text = "Статистика замеров средней скорости"
+            textSize = 13f
+            setTextColor(mutedText)
+            setPadding(0, dp(3), 0, dp(16))
+        })
+
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#121A24"))
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), strokeColor)
+            }
+        }
+        screen.addView(tabs, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
+        ))
+
+        val tabViews = mutableListOf<Pair<StatsPeriod, TextView>>()
+        fun updateTabs() {
+            tabViews.forEach { (period, view) ->
+                val active = period == selectedPeriod
+                view.background = GradientDrawable().apply {
+                    setColor(if (active) Color.parseColor("#245B55") else Color.TRANSPARENT)
+                    cornerRadius = dp(11).toFloat()
+                    if (active) setStroke(dp(1), Color.parseColor("#3E9B87"))
+                }
+                view.setTextColor(if (active) Color.WHITE else mutedText)
+                view.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+        }
+
+        val dataContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(16), 0, 0)
+        }
+        screen.addView(dataContainer)
+
+        fun addSectionTitle(parent: LinearLayout, title: String, subtitle: String = "") {
+            parent.addView(TextView(this).apply {
+                text = title
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(mainText)
+                setPadding(dp(2), dp(14), 0, dp(4))
+            })
+            if (subtitle.isNotBlank()) {
+                parent.addView(TextView(this).apply {
+                    text = subtitle
+                    textSize = 11f
+                    setTextColor(mutedText)
+                    setPadding(dp(2), 0, 0, dp(8))
+                })
+            }
+        }
+
+        fun metricCard(title: String, value: String, accent: Int, note: String = ""): LinearLayout {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(12), dp(10), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(cardBackground)
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), strokeColor)
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = title
+                textSize = 11f
+                setTextColor(mutedText)
+            })
+            card.addView(TextView(this).apply {
+                text = value
+                textSize = 21f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(accent)
+                setPadding(0, dp(6), 0, dp(2))
+                maxLines = 1
+            })
+            if (note.isNotBlank()) {
+                card.addView(TextView(this).apply {
+                    text = note
+                    textSize = 10f
+                    setTextColor(mutedText)
+                    maxLines = 1
+                })
+            }
+            return card
+        }
+
+        fun addMetricRow(parent: LinearLayout, left: LinearLayout, right: LinearLayout) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(left, LinearLayout.LayoutParams(0, dp(98), 1f).apply {
+                rightMargin = dp(5)
+                bottomMargin = dp(8)
+            })
+            row.addView(right, LinearLayout.LayoutParams(0, dp(98), 1f).apply {
+                leftMargin = dp(5)
+                bottomMargin = dp(8)
+            })
+            parent.addView(row)
+        }
+
+        fun chartCard(title: String, subtitle: String, metric: StatsChartView.Metric, stats: TripStatistics) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(cardBackground)
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), strokeColor)
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = title
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(mainText)
+            })
+            card.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 10f
+                setTextColor(mutedText)
+                setPadding(0, dp(3), 0, dp(2))
+            })
+            val chart = StatsChartView(this).apply {
+                this.metric = metric
+                points = stats.points
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(176)
+                )
+            }
+            card.addView(chart)
+            dataContainer.addView(card, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) })
+        }
+
+        fun formatStatsDuration(durationMillis: Long): String {
+            val totalMinutes = durationMillis / 60_000L
+            val hours = totalMinutes / 60L
+            val minutes = totalMinutes % 60L
+            return when {
+                hours > 0L -> "${hours} ч ${minutes} мин"
+                totalMinutes > 0L -> "${totalMinutes} мин"
+                durationMillis > 0L -> "${durationMillis / 1000L} сек"
+                else -> "—"
+            }
+        }
+
+        fun refreshStatistics() {
+            dataContainer.removeAllViews()
+            val stats = TripHistory.getStatistics(this, selectedPeriod)
+            if (stats.tripCount == 0) {
+                val emptyCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(20), dp(30), dp(20), dp(30))
+                    background = GradientDrawable().apply {
+                        setColor(cardBackground)
+                        cornerRadius = dp(18).toFloat()
+                        setStroke(dp(1), strokeColor)
+                    }
+                }
+                emptyCard.addView(TextView(this).apply {
+                    text = "📍"
+                    textSize = 32f
+                    gravity = Gravity.CENTER
+                })
+                emptyCard.addView(TextView(this).apply {
+                    text = when (selectedPeriod) {
+                        StatsPeriod.WEEK -> "За последние 7 дней замеров нет"
+                        StatsPeriod.MONTH -> "За последние 30 дней замеров нет"
+                        StatsPeriod.ALL -> "История пока пустая"
+                    }
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(mainText)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(10), 0, dp(5))
+                })
+                emptyCard.addView(TextView(this).apply {
+                    text = "Сделай несколько поездок — здесь появятся графики и итоги"
+                    textSize = 11f
+                    setTextColor(mutedText)
+                    gravity = Gravity.CENTER
+                })
+                dataContainer.addView(emptyCard)
+                return
+            }
+
+            val count = metricCard("ЗАМЕРОВ", stats.tripCount.toString(), blue)
+            val distance = metricCard(
+                "ПРОЙДЕНО",
+                String.format(Locale.getDefault(), "%.1f км", stats.distanceKm),
+                green
+            )
+            val duration = metricCard(
+                "ВРЕМЯ В ПУТИ",
+                formatStatsDuration(stats.durationMillis),
+                Color.parseColor("#B388FF")
+            )
+            val average = metricCard(
+                "СРЕДНЯЯ СКОРОСТЬ",
+                String.format(Locale.getDefault(), "%.1f км/ч", stats.averageSpeedKmh),
+                Color.parseColor("#FFD166"),
+                "Взвешенное значение"
+            )
+            val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            addMetricRow(grid, count, distance)
+            addMetricRow(grid, duration, average)
+            dataContainer.addView(grid)
+
+            val bestCard = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(15), dp(12), dp(15), dp(12))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.parseColor("#173A35"), Color.parseColor("#172A3B"))
+                ).apply {
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.parseColor("#315B58"))
+                }
+            }
+            val bestText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            bestText.addView(TextView(this).apply {
+                text = "ЛУЧШАЯ СРЕДНЯЯ СКОРОСТЬ"
+                textSize = 10f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#A7DCD0"))
+            })
+            bestText.addView(TextView(this).apply {
+                text = "Самый быстрый сохранённый замер"
+                textSize = 10f
+                setTextColor(mutedText)
+                setPadding(0, dp(3), 0, 0)
+            })
+            bestCard.addView(bestText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            bestCard.addView(TextView(this).apply {
+                text = String.format(Locale.getDefault(), "%.1f км/ч", stats.bestAverageSpeedKmh)
+                textSize = 19f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#7CF0C5"))
+            })
+            dataContainer.addView(bestCard, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) })
+
+            addSectionTitle(dataContainer, "Динамика расстояния", "Сколько километров пройдено за период")
+            chartCard("Расстояние", "км", StatsChartView.Metric.DISTANCE, stats)
+            addSectionTitle(dataContainer, "Динамика средней скорости", "Средняя скорость по дням, неделям или месяцам")
+            chartCard("Средняя скорость", "км/ч", StatsChartView.Metric.SPEED, stats)
+
+            val note = when (selectedPeriod) {
+                StatsPeriod.WEEK -> "Показаны замеры за последние 7 дней."
+                StatsPeriod.MONTH -> "Показаны замеры за последние 30 дней."
+                StatsPeriod.ALL -> "Итоги рассчитаны по сохранённой истории — до 100 последних записей."
+            }
+            val extra = if (selectedPeriod == StatsPeriod.ALL && stats.undatedEntries > 0) {
+                " ${stats.undatedEntries} старых записей без даты учтены в общих итогах, но не попали в календарный график."
+            } else ""
+            dataContainer.addView(TextView(this).apply {
+                text = note + extra
+                textSize = 10f
+                setTextColor(mutedText)
+                setPadding(dp(3), dp(2), dp(3), dp(8))
+            })
+        }
+
+        listOf(
+            StatsPeriod.WEEK to "7 ДНЕЙ",
+            StatsPeriod.MONTH to "30 ДНЕЙ",
+            StatsPeriod.ALL to "ВСЁ ВРЕМЯ"
+        ).forEach { (period, title) ->
+            val tab = TextView(this).apply {
+                text = title
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setPadding(dp(5), 0, dp(5), 0)
+                setOnClickListener {
+                    selectedPeriod = period
+                    updateTabs()
+                    refreshStatistics()
+                }
+            }
+            tabViews.add(period to tab)
+            tabs.addView(tab, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }
+        updateTabs()
+        refreshStatistics()
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(scroll)
+            .setPositiveButton("ЗАКРЫТЬ", null)
+            .create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(green)
+    }
 
     private fun radarPointsArray(): JSONArray {
         val raw = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
