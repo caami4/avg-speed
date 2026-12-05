@@ -2230,7 +2230,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         val btnA = largeRecordButton("📍 СТАРТ (ТОЧКА А)", "#167C45")
-        val btnB = largeRecordButton("🏁 ФИНИШ (ТОЧКА Б)", "#245EA8")
+        val btnB = largeRecordButton("🏁 ФИНИШ (ТОЧКА Б)", "#D97706")
         btnA.setOnClickListener {
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions()
@@ -2331,22 +2331,17 @@ class MainActivity : AppCompatActivity(), LocationListener {
             text = "📋 Копировать базу"
             textSize = 12f
             setOnClickListener {
-                val json = prefs.getString("CUSTOM_ZONES_JSON", "[]") ?: "[]"
+                val json = buildRadarPointsExport()
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("AvgSpeedZones", json))
-                Toast.makeText(this@MainActivity, "База участков скопирована", Toast.LENGTH_SHORT).show()
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("AvgSpeedLV.RadarDatabase", json))
+                Toast.makeText(this@MainActivity, "Полная база радаров и GPS-участков скопирована", Toast.LENGTH_LONG).show()
             }
         }
         val btnPaste = Button(this).apply {
-            text = "📥 Импорт базы"
+            text = "📥 Импорт из файла"
             textSize = 12f
             setOnClickListener {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                val clip = cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: ""
-                if (clip.startsWith("[")) {
-                    prefs.edit().putString("CUSTOM_ZONES_JSON", clip).apply()
-                    Toast.makeText(this@MainActivity, "База импортирована", Toast.LENGTH_SHORT).show()
-                } else Toast.makeText(this@MainActivity, "В буфере нет базы участков", Toast.LENGTH_SHORT).show()
+                radarImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             }
         }
         backupRow.gravity = Gravity.CENTER_VERTICAL
