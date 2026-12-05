@@ -422,7 +422,12 @@ class FloatingService : Service() {
         if (action == "HIDE_WIDGET") {
             hideWidgetView()
             refreshLocationUpdates()
-            return START_STICKY
+            // When no measurement or route recording needs GPS, release the
+            // foreground service as well as the location subscription.
+            if (!isTracking && !isRecordingZoneTrack) {
+                stopSelf()
+            }
+            return START_NOT_STICKY
         }
 
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
