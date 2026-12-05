@@ -14,7 +14,7 @@ object TripHistory {
     private const val PREFS_NAME = "SpeedPrefs"
     private const val HISTORY_KEY = "TRIP_HISTORY"
     private const val LEGACY_HISTORY_KEY = "HISTORY_LIST"
-    private const val MAX_ENTRIES = 50
+    private const val MAX_ENTRIES = 100
     private const val MIN_DISTANCE_METERS = 100f
 
     @Synchronized
@@ -69,6 +69,15 @@ object TripHistory {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return loadAndMigrate(prefs)
             .sortedByDescending { it.substringBefore("|").toLongOrNull() ?: 0L }
+    }
+
+    @Synchronized
+    fun getStatistics(
+        context: Context,
+        period: StatsPeriod,
+        nowMillis: Long = System.currentTimeMillis()
+    ): TripStatistics {
+        return TripStatisticsCalculator.calculate(getEntries(context), period, nowMillis)
     }
 
     @Synchronized
