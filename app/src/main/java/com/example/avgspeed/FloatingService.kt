@@ -347,8 +347,15 @@ class FloatingService : Service() {
             // Confirm enough route progress and, when available, the vehicle's course
             // before finishing. Unknown low-speed course does not block a valid finish.
             if (distToEnd <= 80f && zonePassDistance >= 100f && headingAligned != false) {
-                val hours = (System.currentTimeMillis() - zonePassStartTime) / 3600000.0
+                val elapsedMillis = (System.currentTimeMillis() - zonePassStartTime).coerceAtLeast(0L)
+                val hours = elapsedMillis / 3600000.0
                 val avg = if (hours > 0.0001) (zonePassDistance / 1000.0) / hours else 0.0
+                TripHistory.save(
+                    context = this,
+                    distanceMeters = zonePassDistance,
+                    startedAtMillis = zonePassStartTime,
+                    label = "Радар: ${pass.zone.name}"
+                )
                 Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep()
                 recentlyCompletedZone = pass.zone
                 recentlyCompletedAt = Location(loc)
@@ -713,24 +720,13 @@ class FloatingService : Service() {
         }
 }
     private fun stopTrackingAndSave(saveToHistory: Boolean) {
-        if (saveToHistory && hasFirstFix && totalDistance >= 100f) {
-            val elapsedHours = (System.currentTimeMillis() - startTime) / 3600000.0
-            if (elapsedHours > 0.0001) {
-                val avg = (totalDistance / 1000.0) / elapsedHours
-                val distKm = String.format(Locale.US, "%.2f", totalDistance / 1000f)
-                val avgStr = String.format(Locale.US, "%.1f", avg)
-                val timeStamp = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date())
-                val bonusText = if (speedBonus > 0) "+$speedBonus" else ""
-                val limStr = if (speedLimit == 0) "∞" else "$speedLimit$bonusText"
-                val entry = "$timeStamp  •  $avgStr км/ч  •  $distKm км  (лимит $limStr)"
-
-                val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-                val oldList = prefs.getString("HISTORY_LIST", "") ?: ""
-                val items = if (oldList.isEmpty()) mutableListOf() else oldList.split("\n").toMutableList()
-                items.add(0, entry)
-                if (items.size > 10) items.subList(10, items.size).clear()
-                prefs.edit().putString("HISTORY_LIST", items.joinToString("\n")).apply()
-            }
+        if (saveToHistory && hasFirstFix) {
+            TripHistory.save(
+                context = this,
+                distanceMeters = totalDistance,
+                startedAtMillis = startTime,
+                label = "Плавающий кружок"
+            )
         }
         isTracking = false
         trackingMode = "NONE"
