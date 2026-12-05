@@ -131,6 +131,10 @@ class FloatingService : Service() {
     private var currentSpeedKmh = 0
     private var lastLocation: Location? = null
     private var lastProcessedLocation: Location? = null
+    private val gpsFixFilter = GpsFixFilter()
+    private val tripDistanceAccumulator = GpsDistanceAccumulator()
+    private val routeRecordingGuard = GpsRouteRecordingGuard()
+    private var lastGpsDecision: GpsDecision? = null
     private var gpsUpdatesRequested = false
     private var gpsRequestIntervalMillis = 0L
     private var lastMoveTime = 0L
@@ -199,30 +203,12 @@ class FloatingService : Service() {
      * This one gate protects manual distance, zone progress, and recorded polylines.
      */
     private fun isUsableGpsFix(location: Location): Boolean {
-        if (location.accuracy > 45f) return false
-
-        val nowElapsed = SystemClock.elapsedRealtimeNanos()
-        val fixElapsed = location.elapsedRealtimeNanos
-        if (fixElapsed <= 0L || nowElapsed - fixElapsed > 15_000_000_000L ||
-            fixElapsed - nowElapsed > 2_000_000_000L) return false
-
-        if (location.hasSpeed() && location.speed > 65f) return false
-
-        val previous = lastProcessedLocation
-        if (previous != null) {
-            val deltaNanos = fixElapsed - previous.elapsedRealtimeNanos
-            if (deltaNanos <= 0L) return false
-            val deltaSeconds = deltaNanos / 1_000_000_000.0
-            // A long gap starts a fresh segment; never measure across an app pause.
-            if (deltaSeconds <= 15.0) {
-                val distance = previous.distanceTo(location)
-                val accuracyAllowance = previous.accuracy.coerceAtMost(25f) +
-                    location.accuracy.coerceAtMost(25f)
-                val maximumPlausible = maxOf(80f, deltaSeconds.toFloat() * 65f + accuracyAllowance)
-                if (distance > maximumPlausible) return false
-            }
-        }
-
+        val decision = gpsFixFilter.accept(
+            location.toGpsSample(),
+            SystemClock.elapsedRealtimeNanos()
+        )
+        lastGpsDecision = decision
+        if (!decision.accepted) return false
         lastProcessedLocation = Location(location)
         latestAcceptedLocation = Location(location)
         return true
@@ -233,52 +219,74 @@ class FloatingService : Service() {
             if (!isTracking && !useLatviaZones && !isRecordingZoneTrack) return
             for (location in result.locations) {
                 if (!isUsableGpsFix(location)) continue
-                if (location.hasSpeed()) {
-                    currentSpeedKmh = (location.speed * 3.6f).toInt()
+                val decision = lastGpsDecision ?: continue
+                val sample = location.toGpsSample()
+
+                if (decision.segmentBreak == GpsSegmentBreak.GPS_GAP) {
+                    currentSpeedKmh = 0
+                    zoneLastLocation = null
                 }
-                if (currentSpeedKmh > 2) {
-                    lastMoveTime = System.currentTimeMillis()
+                if (isRecordingZoneTrack) {
+                    val wasValid = routeRecordingGuard.isValid
+                    routeRecordingGuard.onDecision(decision)
+                    if (wasValid && !routeRecordingGuard.isValid) {
+                        getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+                            .putBoolean("ZONE_TRACK_INVALID", true).apply()
+                        Toast.makeText(this@FloatingService,
+                            "Запись трека прервана: длительная потеря GPS. Начните запись заново.",
+                            Toast.LENGTH_LONG).show()
+                    }
                 }
+
+                currentSpeedKmh = if (location.hasSpeed()) {
+                    (location.speed * 3.6f).toInt()
+                } else if (decision.deltaSeconds > 0.0) {
+                    (decision.stepDistanceMeters / decision.deltaSeconds * 3.6).toInt()
+                } else 0
+                if (currentSpeedKmh > 2) lastMoveTime = System.currentTimeMillis()
+
                 if (isTracking) {
                     if (!hasFirstFix) {
                         hasFirstFix = true
                         startTime = System.currentTimeMillis()
                         lastMoveTime = startTime
                         lastLocation = location
+                        tripDistanceAccumulator.onAccepted(sample, decision)
                         if (currentSpeedKmh > 0) {
                             tvSpeed.text = String.format(Locale.US, "%.1f", currentSpeedKmh.toDouble())
                         }
                     } else {
-                        lastLocation?.let { prev ->
-                            val dist = prev.distanceTo(location)
-                            val deltaSeconds = (location.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) /
-                                1_000_000_000.0
-                            if (deltaSeconds in 0.0..15.0 && dist >= 2.5f) {
-                                totalDistance += dist
-                                lastLocation = location
-                                lastMoveTime = System.currentTimeMillis()
-                            } else if (deltaSeconds > 15.0) {
-                                // Re-establish the distance baseline after a long GPS gap.
-                                lastLocation = location
-                            }
-                        }
+                        tripDistanceAccumulator.onAccepted(sample, decision)
+                        totalDistance = tripDistanceAccumulator.totalDistanceMeters
+                        lastLocation = location
+                        if (decision.stepDistanceMeters >= 2.5f) lastMoveTime = System.currentTimeMillis()
                     }
                 }
+
                 if (isRecordingZoneTrack) appendZoneTrackPoint(location)
-                if (activePass != null) {
-                    zoneLastLocation?.let { previous ->
-                        val zoneStep = previous.distanceTo(location)
-                        val deltaSeconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) /
-                            1_000_000_000.0
-                        if (deltaSeconds in 0.0..15.0 && zoneStep >= 2.5f && zoneStep <= 100f) {
-                            zonePassDistance += zoneStep
+
+                val pass = activePass
+                if (pass != null) {
+                    val onRoute = LatviaSpeedZones.isLocationOnRecordedRoute(
+                        pass.zone, location.latitude, location.longitude
+                    )
+                    if (!onRoute) {
+                        zoneLastLocation = null
+                    } else {
+                        val previous = zoneLastLocation
+                        if (previous == null || decision.segmentBreak != null) {
                             zoneLastLocation = location
-                        } else if (deltaSeconds > 15.0 || zoneStep > 100f) {
-                            // Do not count a large gap or a teleport as travelled distance.
-                            zoneLastLocation = location
+                        } else {
+                            val zoneStep = previous.distanceTo(location)
+                            val deltaSeconds = (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) /
+                                1_000_000_000.0
+                            if (deltaSeconds in 0.0..15.0 && zoneStep >= 2.5f && zoneStep <= 100f) {
+                                zonePassDistance += zoneStep
+                                zoneLastLocation = location
+                            } else if (deltaSeconds > 15.0 || zoneStep > 100f) {
+                                zoneLastLocation = location
+                            }
                         }
-                    } ?: run {
-                        zoneLastLocation = location
                     }
                 }
                 handleLatviaZones(location)
@@ -323,6 +331,7 @@ class FloatingService : Service() {
                     savedLimitBeforeZone = speedLimit
                     speedLimit = entered.zone.limit
                     totalDistance = 0f
+                    tripDistanceAccumulator.reset()
                     startTime = System.currentTimeMillis()
                     lastMoveTime = startTime
                     lastLocation = loc
@@ -375,8 +384,17 @@ class FloatingService : Service() {
                 savedLimitBeforeZone?.let { speedLimit = it }
                 activePass = null
                 zoneLastLocation = null
+                zonePassDistance = 0f
                 savedLimitBeforeZone = null
                 minDistToTarget = Float.MAX_VALUE
+                if (trackingMode == "AUTO_ZONE") {
+                    isTracking = false
+                    trackingMode = "NONE"
+                    hasFirstFix = false
+                    handler.removeCallbacks(timerRunnable)
+                    refreshLocationUpdates()
+                }
+                updateWidgetLayout()
             }
         }
     }
@@ -392,7 +410,8 @@ class FloatingService : Service() {
     private var recentlyCompletedAtTime = 0L
 
     private fun appendZoneTrackPoint(location: Location) {
-        if (location.accuracy > 35f) return
+        if (!routeRecordingGuard.isValid) return
+        if (!location.hasAccuracy() || location.accuracy > 35f) return
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         val arr = try {
             org.json.JSONArray(prefs.getString("ZONE_TRACK_POINTS", "[]") ?: "[]")
@@ -411,7 +430,12 @@ class FloatingService : Service() {
 
     private fun startZoneTrackRecording() {
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        prefs.edit().putString("ZONE_TRACK_POINTS", "[]").putBoolean("ZONE_TRACK_RECORDING", true).apply()
+        routeRecordingGuard.reset()
+        prefs.edit()
+            .putString("ZONE_TRACK_POINTS", "[]")
+            .putBoolean("ZONE_TRACK_RECORDING", true)
+            .putBoolean("ZONE_TRACK_INVALID", false)
+            .apply()
         isRecordingZoneTrack = true
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             refreshLocationUpdates()
@@ -703,6 +727,8 @@ class FloatingService : Service() {
             isTracking = true
             trackingMode = "MANUAL"
             hasFirstFix = false
+            gpsFixFilter.reset()
+            tripDistanceAccumulator.reset()
             totalDistance = 0f
             currentSpeedKmh = 0
             lastLocation = null
