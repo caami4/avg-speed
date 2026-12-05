@@ -273,7 +273,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setOnClickListener { showZoneCalibrateDialog() }
         }
         val btnHistory = makeMainCardBtn("📊 ИСТОРИЯ", 1f, lMargin = 5).apply {
-            setOnClickListener { showHistoryDialog(prefs) }
+            setOnClickListener { showHistoryDialog() }
         }
         bottomRow.addView(btnSettings)
         bottomRow.addView(btnQuickZones)
@@ -1015,37 +1015,20 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private fun saveHistoryEntry() {
-        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
-        val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
-        val elapsedSeconds = elapsedMs / 1000L
-        val average = if (elapsedMs > 0L) {
-            (totalDistance / 1000.0) / (elapsedMs / 3600000.0)
-        } else 0.0
-        val date = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
-            .format(java.util.Date())
-
-        val entry = "${System.currentTimeMillis()}|$date | " +
-            "${String.format(java.util.Locale.getDefault(), "%.1f", average)} км/ч" +
-            " | ${String.format(java.util.Locale.getDefault(), "%.2f", totalDistance / 1000.0)} км" +
-            " | ${elapsedSeconds / 60} мин"
-        val history = prefs.getStringSet("TRIP_HISTORY", emptySet())?.toMutableSet() ?: mutableSetOf()
-        history.add(entry)
-        val trimmedHistory = history.sortedByDescending { it.substringBefore("|").toLongOrNull() ?: 0L }
-            .take(50)
-            .toSet()
-        prefs.edit().putStringSet("TRIP_HISTORY", trimmedHistory).apply()
+        TripHistory.save(
+            context = this,
+            distanceMeters = totalDistance,
+            startedAtMillis = startTime,
+            label = "Главный экран"
+        )
     }
 
-    private fun showHistoryDialog(prefs: android.content.SharedPreferences) {
-        val history = prefs.getStringSet("TRIP_HISTORY", emptySet())
-            ?.toList()
-            ?.sortedByDescending { it.substringBefore("|").toLongOrNull() ?: 0L }
-            ?: emptyList()
-
+    private fun showHistoryDialog() {
+        val history = TripHistory.getEntries(this)
         val message = if (history.isEmpty()) {
             "Пока нет сохранённых поездок."
         } else {
-            history.joinToString("\\n\\n") { it.substringAfter("|", it) }
+            history.joinToString("\n\n") { it.substringAfter("|", it) }
         }
 
         val builder = AlertDialog.Builder(this)
@@ -1055,7 +1038,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         if (history.isNotEmpty()) {
             builder.setNeutralButton("Очистить") { _, _ ->
-                prefs.edit().remove("TRIP_HISTORY").apply()
+                TripHistory.clear(this)
                 Toast.makeText(this, "История очищена", Toast.LENGTH_SHORT).show()
             }
         }
