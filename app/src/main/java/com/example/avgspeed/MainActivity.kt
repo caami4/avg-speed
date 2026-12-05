@@ -32,7 +32,11 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 
 class MainActivity : AppCompatActivity(), LocationListener {
@@ -43,6 +47,29 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private lateinit var tvLimitLabel: TextView
     private lateinit var btnToggle: Button
     private var navAppsPickerDialog: AlertDialog? = null
+    private var radarPointsStatus: TextView? = null
+    private var radarCaptureListener: LocationListener? = null
+    private var radarCaptureTimeout: Runnable? = null
+
+    private val radarExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val json = buildRadarPointsExport()
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) }
+                Toast.makeText(this, "Файл точек радаров сохранён", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Не удалось сохранить файл: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private val radarImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) importRadarPointsFile(uri)
+    }
 
     private var isTracking = false
     private var startTime = 0L
@@ -83,7 +110,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         if (intent?.getBooleanExtra("AUTO_START_WIDGET", false) == true) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
-                val svc = Intent(this, FloatingService::class.java)
+                val svc = Intent(this, FloatingService::class.java).apply {
+                    action = "MANUAL_SHOW_WIDGET"
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
             }
             moveTaskToBack(true)
@@ -250,6 +279,23 @@ class MainActivity : AppCompatActivity(), LocationListener {
         bottomRow.addView(btnQuickZones)
         bottomRow.addView(btnHistory)
 
+        val btnRadarPoints = Button(this).apply {
+            text = "📡 СБОР ТОЧЕК РАДАРОВ • ФАЙЛ"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#315B50"))
+                cornerRadius = 18f
+            }
+            setPadding(18, 18, 18, 18)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 12 }
+            setOnClickListener { showRadarPointsDialog() }
+        }
+
         val btnRadarRegistry = Button(this).apply {
             text = "🇱🇻 БАЗА УЧАСТКОВ СРЕДНЕЙ СКОРОСТИ"
             textSize = 14f
@@ -296,7 +342,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 listOf(
             tvAvgSpeed, tvStatus, btnToggle,
             tvLimitLabel, limitRow, tolRow,
-            btnOverlay, btnCloseOverlay, bottomRow, btnRadarRegistry
+            btnOverlay, btnCloseOverlay, bottomRow, btnRadarPoints, btnRadarRegistry
         ).forEach { layout.addView(it) }
 
         styleMainScreen(layout, tvAvgSpeed, tvStatus, tvLimitLabel, limitRow, tolRow, isLight, prefs.getFloat("UI_SCALE", 1.0f))
