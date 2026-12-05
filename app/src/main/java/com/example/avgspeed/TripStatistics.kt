@@ -180,6 +180,7 @@ object TripStatisticsCalculator {
             grouped.getOrPut(key) { mutableListOf() }.add(trip)
         }
         return grouped.entries
+            .toList()
             .takeLast(12)
             .map { (key, rows) ->
                 val year = key / 100
