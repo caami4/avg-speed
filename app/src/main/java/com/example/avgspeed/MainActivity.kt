@@ -1093,7 +1093,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setPadding(32, 20, 32, 12)
         }
         box.addView(TextView(this).apply {
-            text = "Отмечай место радара отдельным нажатием. Каждая точка сохраняется с координатами, временем, точностью GPS и скоростью, если GPS её сообщает."
+            text = "Отмечай точку радара отдельным нажатием. Экспорт переносит и эти отметки, и записанные GPS-маршруты участков средней скорости. Нажимай кнопку только когда это безопасно или попроси пассажира."
             textSize = 14f
             setPadding(0, 0, 0, 14)
         })
@@ -1120,7 +1120,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             orientation = LinearLayout.HORIZONTAL
         }
         val btnExport = Button(this).apply {
-            text = "📤 ЭКСПОРТ ФАЙЛА"
+            text = "📤 ЭКСПОРТ БАЗЫ"
             textSize = 12f
             isAllCaps = false
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1129,12 +1129,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     Toast.makeText(this@MainActivity, "Список точек пока пуст", Toast.LENGTH_SHORT).show()
                 } else {
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(java.util.Date())
-                    radarExportLauncher.launch("AvgSpeedLV_radars_$stamp.json")
+                    radarExportLauncher.launch("AvgSpeedLV_radar_data_$stamp.json")
                 }
             }
         }
         val btnImport = Button(this).apply {
-            text = "📥 ИМПОРТ ФАЙЛА"
+            text = "📥 ИМПОРТ БАЗЫ"
             textSize = 12f
             isAllCaps = false
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1277,12 +1277,21 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private fun buildRadarPointsExport(): String {
-        val points = radarPointsArray()
+        val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+        val customZones = try {
+            JSONArray(prefs.getString("CUSTOM_ZONES_JSON", "[]") ?: "[]")
+        } catch (_: Exception) { JSONArray() }
+        val mergedDefaults = try {
+            JSONObject(prefs.getString("ZONE_MERGED_DEFAULTS_JSON", "{}") ?: "{}")
+        } catch (_: Exception) { JSONObject() }
+
         return JSONObject().apply {
-            put("format", "AvgSpeedLV.RadarPoints")
+            put("format", "AvgSpeedLV.RadarDatabase")
             put("version", 1)
             put("exportedAt", System.currentTimeMillis())
-            put("points", points)
+            put("radarPoints", radarPointsArray())
+            put("customZones", customZones)
+            put("mergedDefaults", mergedDefaults)
         }.toString(2)
     }
 
@@ -1291,43 +1300,108 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 ?: throw IllegalStateException("Файл не удалось прочитать")
             val trimmed = raw.trim()
-            val incoming = if (trimmed.startsWith("[")) {
-                JSONArray(trimmed)
+            var incomingPoints = JSONArray()
+            var incomingZones = JSONArray()
+            var incomingMerges = JSONObject()
+
+            if (trimmed.startsWith("[")) {
+                val array = JSONArray(trimmed)
+                val first = array.optJSONObject(0)
+                if (first?.has("latA") == true && first.has("lonA")) {
+                    incomingZones = array
+                } else {
+                    incomingPoints = array
+                }
             } else {
                 val root = JSONObject(trimmed)
-                if (root.optString("format").isNotBlank() &&
-                    root.optString("format") != "AvgSpeedLV.RadarPoints") {
+                val format = root.optString("format")
+                if (format.isNotBlank() && format !in setOf(
+                        "AvgSpeedLV.RadarPoints",
+                        "AvgSpeedLV.RadarDatabase"
+                    )) {
                     throw IllegalArgumentException("Это файл другого формата AvgSpeed")
                 }
-                root.optJSONArray("points") ?: throw IllegalArgumentException("В файле нет списка точек")
+                incomingPoints = root.optJSONArray("radarPoints")
+                    ?: root.optJSONArray("points")
+                    ?: JSONArray()
+                incomingZones = root.optJSONArray("customZones") ?: JSONArray()
+                incomingMerges = root.optJSONObject("mergedDefaults") ?: JSONObject()
             }
 
-            val current = radarPointsArray()
-            val knownIds = mutableSetOf<String>()
-            for (i in 0 until current.length()) {
-                current.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let(knownIds::add)
+            val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
+            val currentPoints = radarPointsArray()
+            val knownPointIds = mutableSetOf<String>()
+            for (i in 0 until currentPoints.length()) {
+                currentPoints.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let(knownPointIds::add)
             }
 
-            var added = 0
-            for (i in 0 until incoming.length()) {
-                val original = incoming.optJSONObject(i) ?: continue
+            var addedPoints = 0
+            for (i in 0 until incomingPoints.length()) {
+                val original = incomingPoints.optJSONObject(i) ?: continue
                 val lat = original.optDouble("lat", Double.NaN)
                 val lon = original.optDouble("lon", Double.NaN)
                 if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
 
                 val point = JSONObject(original.toString())
                 val id = point.optString("id").ifBlank { UUID.randomUUID().toString() }
-                if (!knownIds.add(id)) continue
+                if (!knownPointIds.add(id)) continue
                 point.put("id", id)
                 if (!point.has("name")) point.put("name", "Импортированный радар")
-                current.put(point)
-                added++
+                currentPoints.put(point)
+                addedPoints++
             }
 
-            getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
-                .putString("RADAR_POINTS_JSON", current.toString()).apply()
+            val currentZones = try {
+                JSONArray(prefs.getString("CUSTOM_ZONES_JSON", "[]") ?: "[]")
+            } catch (_: Exception) { JSONArray() }
+            val knownZoneIds = mutableSetOf<String>()
+            for (i in 0 until currentZones.length()) {
+                currentZones.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() }?.let(knownZoneIds::add)
+            }
+
+            var addedZones = 0
+            for (i in 0 until incomingZones.length()) {
+                val zone = incomingZones.optJSONObject(i) ?: continue
+                val id = zone.optString("id")
+                val latA = zone.optDouble("latA", Double.NaN)
+                val lonA = zone.optDouble("lonA", Double.NaN)
+                val latB = zone.optDouble("latB", Double.NaN)
+                val lonB = zone.optDouble("lonB", Double.NaN)
+                if (id.isBlank() || !latA.isFinite() || !lonA.isFinite() ||
+                    !latB.isFinite() || !lonB.isFinite() ||
+                    latA !in -90.0..90.0 || latB !in -90.0..90.0 ||
+                    lonA !in -180.0..180.0 || lonB !in -180.0..180.0 ||
+                    !knownZoneIds.add(id)) continue
+
+                currentZones.put(JSONObject(zone.toString()))
+                addedZones++
+            }
+
+            val currentMerges = try {
+                JSONObject(prefs.getString("ZONE_MERGED_DEFAULTS_JSON", "{}") ?: "{}")
+            } catch (_: Exception) { JSONObject() }
+            val mergeKeys = incomingMerges.keys()
+            while (mergeKeys.hasNext()) {
+                val key = mergeKeys.next()
+                val customId = incomingMerges.optString(key)
+                if (LatviaSpeedZones.defaultZones.any { it.id == key } &&
+                    knownZoneIds.contains(customId)) {
+                    currentMerges.put(key, customId)
+                }
+            }
+
+            prefs.edit()
+                .putString("RADAR_POINTS_JSON", currentPoints.toString())
+                .putString("CUSTOM_ZONES_JSON", currentZones.toString())
+                .putString("ZONE_MERGED_DEFAULTS_JSON", currentMerges.toString())
+                .apply()
+
             updateRadarPointsStatus()
-            Toast.makeText(this, "Импортировано точек: $added", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "Импортировано: точек $addedPoints, участков $addedZones",
+                Toast.LENGTH_LONG
+            ).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Ошибка импорта: ${e.message}", Toast.LENGTH_LONG).show()
         }
