@@ -74,7 +74,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private var isTracking = false
-    private var startTime = 0L // Wall-clock timestamp for history records.
     private var measurementStartElapsedRealtime = 0L
     private var hasFirstGpsFix = false
     private var totalDistance = 0f
@@ -1001,7 +1000,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 return
             }
             isTracking = true
-            startTime = 0L
             measurementStartElapsedRealtime = 0L
             hasFirstGpsFix = false
             gpsFixFilter.reset()
@@ -1486,7 +1484,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
         if (!hasFirstGpsFix) {
             hasFirstGpsFix = true
-            startTime = System.currentTimeMillis()
             measurementStartElapsedRealtime = SystemClock.elapsedRealtime()
             tvStatus.text = "Идёт замер..."
             handler.removeCallbacks(timerRunnable)
