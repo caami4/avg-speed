@@ -201,6 +201,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = 10 }
             setOnClickListener {
+                getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+                    .putBoolean("WIDGET_MANUAL_OVERRIDE", false)
+                    .apply()
                 stopService(Intent(this@MainActivity, FloatingService::class.java))
                 Toast.makeText(this@MainActivity, "Виджет выключен", Toast.LENGTH_SHORT).show()
             }
@@ -923,7 +926,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        val intent = Intent(this, FloatingService::class.java)
+        val intent = Intent(this, FloatingService::class.java).apply {
+            action = "MANUAL_SHOW_WIDGET"
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
         else startService(intent)
         moveTaskToBack(true)
