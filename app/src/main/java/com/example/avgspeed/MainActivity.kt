@@ -464,10 +464,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
             )
         }
 
-        dialog.window?.decorView?.findViewById<TextView>(android.R.id.alertTitle)?.apply {
-            setTextColor(Color.WHITE)
-            textSize = 19f
-            typeface = Typeface.DEFAULT_BOLD
+        val titleViewId = resources.getIdentifier("alertTitle", "id", "android")
+        if (titleViewId != 0) {
+            dialog.window?.decorView?.findViewById<TextView>(titleViewId)?.apply {
+                setTextColor(Color.WHITE)
+                textSize = 19f
+                typeface = Typeface.DEFAULT_BOLD
+            }
         }
         dialog.window?.decorView?.findViewById<TextView>(android.R.id.message)?.apply {
             setTextColor(Color.parseColor("#CBD5E1"))
