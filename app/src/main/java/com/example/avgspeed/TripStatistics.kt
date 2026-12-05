@@ -134,10 +134,8 @@ object TripStatisticsCalculator {
     }
 
     private fun buildDailyPoints(trips: List<ParsedTrip>, nowMillis: Long): List<TripStatsPoint> {
-        val today = startOfDay(nowMillis)
-        val buckets = (0..6).map { offset ->
-            val day = today - (6 - offset) * 24L * 60L * 60L * 1000L
-            val label = SimpleDateFormat("EE", Locale.getDefault()).format(Date(day))
+        val buckets = (-6..0).map { offset ->
+            val day = dayAtOffset(nowMillis, offset)
             day to mutableListOf<ParsedTrip>()
         }
         val byDay = buckets.toMap()
@@ -151,24 +149,24 @@ object TripStatisticsCalculator {
     }
 
     private fun buildFiveDayPoints(trips: List<ParsedTrip>, nowMillis: Long): List<TripStatsPoint> {
-        val today = startOfDay(nowMillis)
-        val firstDay = today - 29L * 24L * 60L * 60L * 1000L
+        val dayStarts = (0..29).map { offset -> dayAtOffset(nowMillis, offset - 29) }
+        val dayIndexes = dayStarts.withIndex().associate { it.value to it.index }
         val buckets = (0..5).map { index ->
-            val from = firstDay + index * 5L * 24L * 60L * 60L * 1000L
-            val to = min(index * 5 + 4, 29)
-            val fromDay = Calendar.getInstance().apply { timeInMillis = from }.get(Calendar.DAY_OF_MONTH)
-            val toDay = Calendar.getInstance().apply {
-                timeInMillis = firstDay + to * 24L * 60L * 60L * 1000L
+            val fromDay = Calendar.getInstance().apply {
+                timeInMillis = dayStarts[index * 5]
             }.get(Calendar.DAY_OF_MONTH)
-            val label = "$fromDay–$toDay"
-            label to mutableListOf<ParsedTrip>()
+            val lastIndex = min(index * 5 + 4, 29)
+            val toDay = Calendar.getInstance().apply {
+                timeInMillis = dayStarts[lastIndex]
+            }.get(Calendar.DAY_OF_MONTH)
+            "$fromDay–$toDay" to mutableListOf<ParsedTrip>()
         }
         val rowsPerBucket = buckets.map { it.second }
         trips.forEach { trip ->
             val timestamp = trip.timestampMillis ?: return@forEach
             val day = startOfDay(timestamp)
-            val dayOffset = ((day - firstDay) / (24L * 60L * 60L * 1000L)).toInt()
-            if (dayOffset in 0..29) rowsPerBucket[dayOffset / 5].add(trip)
+            val dayIndex = dayIndexes[day] ?: return@forEach
+            rowsPerBucket[dayIndex / 5].add(trip)
         }
         return buckets.mapIndexed { index, (label, _) -> rowsPerBucket[index].toPoint(label) }
     }
@@ -194,6 +192,17 @@ object TripStatisticsCalculator {
                 }
                 rows.toPoint(SimpleDateFormat("MMM yy", Locale.getDefault()).format(calendar.time))
             }
+    }
+
+    private fun dayAtOffset(timestamp: Long, offsetDays: Int): Long {
+        return Calendar.getInstance().apply {
+            timeInMillis = timestamp
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, offsetDays)
+        }.timeInMillis
     }
 
     private fun startOfDay(timestamp: Long): Long {
