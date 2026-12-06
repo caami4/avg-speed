@@ -78,10 +78,29 @@ class NavAccessibilityService : AccessibilityService() {
         val defaults = setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid")
         val selected = prefs.getStringSet("NAV_PACKAGES", defaults)?.toSet() ?: defaults
 
-        val foreground = getForegroundPackageFromUsageStats()
-            ?: event.packageName?.toString()
-            ?: rootInActiveWindow?.packageName?.toString()
-            ?: return
+        val usageForeground = getForegroundPackageFromUsageStats()
+        if (usageForeground != null) {
+            handleForegroundPackage(usageForeground, selected)
+            return
+        }
+
+        // Without Usage Access, accessibility events are the foreground fallback.
+        // Our floating widget is a non-focusable overlay, but adding/changing its
+        // window can emit an event under this app's package. Prefer the actual
+        // focused window underneath it; otherwise ignore a WINDOWS_CHANGED event
+        // for our own package rather than treating the overlay as leaving Waze.
+        val eventPackage = event.packageName?.toString()
+        val rootPackage = rootInActiveWindow?.packageName?.toString()
+        val foreground = if (eventPackage == packageName) {
+            when {
+                rootPackage != null -> rootPackage
+                event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED -> return
+                else -> eventPackage
+            }
+        } else {
+            eventPackage ?: rootPackage
+        } ?: return
+
         handleForegroundPackage(foreground, selected)
     }
 
