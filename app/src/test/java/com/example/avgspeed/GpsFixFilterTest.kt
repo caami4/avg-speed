@@ -61,6 +61,10 @@ class GpsFixFilterTest {
         val decision = filter.accept(sample(time = now - 1_500_000_000L), now)
         assertFalse(decision.accepted)
         assertEquals(GpsRejectReason.NON_MONOTONIC_TIME, decision.rejectReason)
+
+        // An out-of-order fix must not replace the last accepted baseline.
+        val nextInOrder = filter.accept(sample(time = now), now + 1_000_000_000L)
+        assertTrue(nextInOrder.accepted)
     }
 
     @Test fun rejectsImplausibleJumps() {
