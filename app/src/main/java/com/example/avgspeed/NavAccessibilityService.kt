@@ -150,9 +150,9 @@ class NavAccessibilityService : AccessibilityService() {
             wasInSelectedNavigator = true
 
             val manuallyClosed = prefs.getBoolean("NAV_WIDGET_MANUALLY_CLOSED", false)
-            if (!manuallyClosed && overlayAllowed) TripDiagnostics.log(this, "navigator_widget_show_requested", mapOf("packageName" to activePkg, "serviceAlreadyRunning" to FloatingService.isRunning))
             val overlayAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                 Settings.canDrawOverlays(this)
+            if (!manuallyClosed && overlayAllowed) TripDiagnostics.log(this, "navigator_widget_show_requested", mapOf("packageName" to activePkg, "serviceAlreadyRunning" to FloatingService.isRunning))
             if (!manuallyClosed && overlayAllowed) {
                 if (FloatingService.isRunning) {
                     startService(Intent(this, FloatingService::class.java).apply {
