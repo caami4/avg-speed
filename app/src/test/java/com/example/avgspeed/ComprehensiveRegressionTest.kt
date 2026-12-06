@@ -162,7 +162,7 @@ class ComprehensiveRegressionTest {
         val rows = listOf(
             "$nowMillis|date | 60,0 км/ч | 0 км | 10 мин",
             "$nowMillis|date | 60,0 км/ч | -5 км | 10 мин",
-            "$nowMillis|date | 60,0 км/ч | 10 км | unknown"
+            "$nowMillis|date | 0,0 км/ч | 10 км | unknown"
         )
 
         val stats = TripStatisticsCalculator.calculate(rows, StatsPeriod.ALL, nowMillis)
