@@ -40,12 +40,14 @@ object TripDiagnostics {
     private const val MAX_LOG_BYTES = 25L * 1024L * 1024L
     private const val GPS_SAMPLE_INTERVAL_MS = 3000L
     private const val RUNTIME_SAMPLE_INTERVAL_MS = 60_000L
+    private const val STORAGE_SAMPLE_INTERVAL_MS = 300_000L
 
     private val writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "AvgSpeed-Diagnostics").apply { isDaemon = true }
     }
     private val lastGpsSampleAt = ConcurrentHashMap<String, Long>()
     private val lastRuntimeSampleAt = AtomicLong(0L)
+    private val lastStorageSampleAt = AtomicLong(0L)
     @Volatile private var logLimitReached = false
 
     fun isRecording(context: Context): Boolean =
@@ -73,7 +75,7 @@ object TripDiagnostics {
         logLimitReached = false
         lastGpsSampleAt.clear()
         lastRuntimeSampleAt.set(0L)
-        log(app, "diagnostics_session_started", collectRuntimeSnapshot(app).toMutableMap().apply {
+        log(app, "diagnostics_session_started", collectRuntimeSnapshot(app, includeStorage = true).toMutableMap().apply {
             put("gpsCoordinatesIncluded", includeCoordinates)
             put("privacyNotice", "Report is stored locally. Exact coordinates are included only when enabled.")
         })
@@ -83,7 +85,7 @@ object TripDiagnostics {
     }
 
     fun stopSession(context: Context) {
-        log(context, "diagnostics_session_stopped", collectRuntimeSnapshot(context))
+        log(context, "diagnostics_session_stopped", collectRuntimeSnapshot(context, includeStorage = true))
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ENABLED, false).commit()
     }
@@ -181,7 +183,7 @@ object TripDiagnostics {
     }
 
     fun runtimeSummary(context: Context): String {
-        val state = collectRuntimeSnapshot(context)
+        val state = collectRuntimeSnapshot(context, includeStorage = true)
         val rows = listOf(
             "Устройство: ${state["manufacturer"]} ${state["model"]}",
             "Android: ${state["androidRelease"]} (API ${state["sdkInt"]})",
@@ -196,6 +198,12 @@ object TripDiagnostics {
             "Батарея: ${state["batteryPercent"]}%",
             "Температура батареи: ${state["batteryTempC"]} °C",
             "Память приложения (PSS): ${state["appPssKb"]} КБ",
+            "Java heap: ${state["javaHeapUsedKb"]} / ${state["javaHeapMaxKb"]} КБ",
+            "Native heap: ${state["nativeHeapAllocatedKb"]} КБ",
+            "Файлы приложения: ${state["appFilesBytes"]} байт",
+            "Кэш приложения: ${state["appCacheBytes"]} байт",
+            "Диагностика: ${state["appDiagnosticsBytes"]} байт",
+            "Всего хранилище приложения: ${state["appStorageTotalBytes"]} байт",
             "Свободная RAM устройства: ${state["availableRamKb"]} КБ",
             "Распознавание участков: ${state["latviaZonesEnabled"]}"
         )
@@ -229,7 +237,7 @@ object TripDiagnostics {
         return File(directory, "AvgSpeedLV_$sessionId.jsonl")
     }
 
-    private fun collectRuntimeSnapshot(context: Context): Map<String, Any?> {
+    private fun collectRuntimeSnapshot(context: Context, includeStorage: Boolean = false): Map<String, Any?> {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val battery = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -244,6 +252,20 @@ object TripDiagnostics {
         val activityManager = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memoryInfo = ActivityManager.MemoryInfo()
         activityManager.getMemoryInfo(memoryInfo)
+
+        val javaRuntime = Runtime.getRuntime()
+        val javaHeapUsedKb = (javaRuntime.totalMemory() - javaRuntime.freeMemory()) / 1024L
+        val javaHeapAllocatedKb = javaRuntime.totalMemory() / 1024L
+        val javaHeapMaxKb = javaRuntime.maxMemory() / 1024L
+        val nativeHeapAllocatedKb = Debug.getNativeHeapAllocatedSize() / 1024L
+
+        val storageNow = SystemClock.elapsedRealtime()
+        val shouldSampleStorage = includeStorage ||
+            storageNow - lastStorageSampleAt.get() >= STORAGE_SAMPLE_INTERVAL_MS
+        val storage = if (shouldSampleStorage) {
+            lastStorageSampleAt.set(storageNow)
+            AppStorageUsage.measure(app.filesDir, app.cacheDir, app.codeCacheDir)
+        } else null
 
         val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val activeNetwork = connectivity.activeNetwork
@@ -303,6 +325,17 @@ object TripDiagnostics {
             "batteryStatus" to batteryStatus,
             "batteryPlugged" to batteryPlugged,
             "appPssKb" to Debug.getPss(),
+            "javaHeapUsedKb" to javaHeapUsedKb,
+            "javaHeapAllocatedKb" to javaHeapAllocatedKb,
+            "javaHeapMaxKb" to javaHeapMaxKb,
+            "nativeHeapAllocatedKb" to nativeHeapAllocatedKb,
+            "appFilesBytes" to (storage?.filesBytes ?: -1L),
+            "appCacheBytes" to (storage?.cacheBytes ?: -1L),
+            "appCodeCacheBytes" to (storage?.codeCacheBytes ?: -1L),
+            "appDiagnosticsBytes" to (storage?.diagnosticsBytes ?: -1L),
+            "appStorageTotalBytes" to (storage?.totalBytes ?: -1L),
+            "appStorageFileCount" to (storage?.fileCount ?: -1),
+            "storageSampled" to (storage != null),
             "availableRamKb" to memoryInfo.availMem / 1024L,
             "totalRamKb" to memoryInfo.totalMem / 1024L,
             "lowMemory" to memoryInfo.lowMemory,
