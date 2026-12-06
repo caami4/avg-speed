@@ -52,9 +52,9 @@ object AppStorageUsage {
 
         var bytes = 0L
         var count = 0
-        val pending = ArrayDeque<File>()
+        val pending = java.util.ArrayDeque<File>()
         val visited = HashSet<String>()
-        pending.add(root)
+        pending.addLast(root)
 
         while (pending.isNotEmpty()) {
             val current = pending.removeLast()
@@ -77,7 +77,7 @@ object AppStorageUsage {
                     } catch (_: SecurityException) {
                         null
                     }
-                    children?.forEach(pending::add)
+                    children?.forEach { pending.addLast(it) }
                 }
             }
         }
