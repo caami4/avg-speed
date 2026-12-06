@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private lateinit var tvLimitLabel: TextView
     private lateinit var btnToggle: Button
     private var navAppsPickerDialog: AlertDialog? = null
+    private val menuDialogs = mutableMapOf<String, AlertDialog>()
     private var radarPointsStatus: TextView? = null
     private var radarCaptureListener: LocationListener? = null
     private var radarCaptureTimeout: Runnable? = null
@@ -435,15 +436,29 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     /**
-     * Shared presentation for all legacy dialog menus. This only changes visuals;
-     * listeners, stored preferences and dialog actions remain untouched.
+     * Shows at most one instance of each logical menu/dialog.
+     * Different keys allow intentional step-by-step dialogs (for example,
+     * manual merge selection -> GPS route selection -> confirmation).
      */
-    private fun AlertDialog.Builder.showStyled(): AlertDialog {
+    private fun AlertDialog.Builder.showStyled(key: String): AlertDialog {
+        menuDialogs[key]?.let { existing ->
+            if (existing.isShowing) return existing
+            menuDialogs.remove(key)
+        }
+
         val dialog = create()
+        menuDialogs[key] = dialog
+        dialog.setOnDismissListener {
+            if (menuDialogs[key] === dialog) menuDialogs.remove(key)
+        }
         dialog.setOnShowListener { applyMenuDialogStyle(dialog) }
         dialog.show()
         applyMenuDialogStyle(dialog)
         return dialog
+    }
+
+    private fun dismissStyled(key: String) {
+        menuDialogs[key]?.dismiss()
     }
 
     private fun applyMenuDialogStyle(dialog: AlertDialog) {
@@ -835,7 +850,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 .setTitle("ℹ️ AvgSpeed LV")
                 .setMessage("Версия: $versionName\nНомер сборки: $versionCode")
                 .setPositiveButton("Закрыть", null)
-                .showStyled()
+                .showStyled("about")
         }
 
         fun addSettingsSection(title: String) {
@@ -870,10 +885,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("⚙️ Настройки")
             .setView(scrollSettings)
             .setPositiveButton("Готово", null)
-            .showStyled()
+            .showStyled("settings")
     }
 
-    private fun showRadarRegistryDialog() {
+    private fun showRadarRegistryDialog(refresh: Boolean = false) {
+        if (refresh) {
+            dismissStyled("radar_registry")
+        } else if (menuDialogs["radar_registry"]?.isShowing == true) {
+            return
+        }
         val defaults = LatviaSpeedZones.defaultZones
         val customs = LatviaSpeedZones.getCustomZones(this)
         // Linked custom tracks remain in the database and in the recording/editing
@@ -1023,9 +1043,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 .setPositiveButton("Отменить объединение") { _, _ ->
                                     LatviaSpeedZones.restoreDefaultZone(this@MainActivity, zone.id)
                                     Toast.makeText(this@MainActivity, "Объединение отменено. GPS-маршрут сохранён.", Toast.LENGTH_LONG).show()
-                                    showRadarRegistryDialog()
+                                    showRadarRegistryDialog(refresh = true)
                                 }
-                                .showStyled()
+                                .showStyled("unmerge_confirm")
                         }
                     })
                 }
@@ -1072,7 +1092,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                             }
                         )
                         .setPositiveButton("Понятно", null)
-                        .showStyled()
+                        .showStyled("manual_merge_no_pairs")
                     return@setOnClickListener
                 }
 
@@ -1087,7 +1107,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         val currentLinkedCustomId = LatviaSpeedZones.getMergedCustomId(this@MainActivity, standard.id)
                         if (currentLinkedCustomId != null) {
                             Toast.makeText(this@MainActivity, "Этот встроенный участок уже объединён", Toast.LENGTH_LONG).show()
-                            showRadarRegistryDialog()
+                            showRadarRegistryDialog(refresh = true)
                             return@setItems
                         }
 
@@ -1118,15 +1138,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                     .setPositiveButton("Объединить") { _, _ ->
                                         LatviaSpeedZones.replaceDefaultWithCustom(this@MainActivity, standard.id, custom.id)
                                         Toast.makeText(this@MainActivity, "Объединено: ${standard.name}", Toast.LENGTH_LONG).show()
-                                        showRadarRegistryDialog()
+                                        showRadarRegistryDialog(refresh = true)
                                     }
-                                    .showStyled()
+                                    .showStyled("manual_merge_confirm")
                             }
                             .setNegativeButton("Назад", null)
-                            .showStyled()
+                            .showStyled("manual_merge_custom_picker")
                     }
                     .setNegativeButton("Отмена", null)
-                    .showStyled()
+                    .showStyled("manual_merge_standard_picker")
             }
         }
 
@@ -1145,7 +1165,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     AlertDialog.Builder(this@MainActivity)
                         .setMessage("Пока нет записанных GPS-маршрутов для сравнения.")
                         .setPositiveButton("Понятно", null)
-                        .showStyled()
+                        .showStyled("compare_no_routes")
                     return@setOnClickListener
                 }
                 val alreadyLinkedCustomIds = defaults.mapNotNull { standard ->
@@ -1167,7 +1187,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         .setTitle("Совпадений не найдено")
                         .setMessage("Не нашёл кандидатов, у которых обе встроенные контрольные точки достаточно близко подходят к разным концам твоего GPS-трека. Ничего не изменено. Можно будет связать участок вручную.")
                         .setPositiveButton("ОК", null)
-                        .showStyled()
+                        .showStyled("compare_no_matches")
                 } else {
                     val resultBox = LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
@@ -1200,10 +1220,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                     .setPositiveButton("Да, объединить") { _, _ ->
                                         LatviaSpeedZones.replaceDefaultWithCustom(this@MainActivity, standard.id, custom.id)
                                         Toast.makeText(this@MainActivity, "Готово: используется твой GPS-трек для ${standard.name}", Toast.LENGTH_LONG).show()
-                                        showRadarRegistryDialog()
+                                        dismissStyled("compare_results")
+                                        showRadarRegistryDialog(refresh = true)
                                     }
                                     .setNegativeButton("Отмена", null)
-                                    .showStyled()
+                                    .showStyled("compare_merge_confirm")
                             }
                         })
                         resultBox.addView(card)
@@ -1216,7 +1237,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         .setTitle("Найдены возможные совпадения")
                         .setView(ScrollView(this@MainActivity).apply { addView(resultBox) })
                         .setPositiveButton("Закрыть", null)
-                        .showStyled()
+                        .showStyled("compare_results")
                 }
             }
         }
@@ -1243,7 +1264,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("🇱🇻 Реестр радаров и участков")
             .setView(scroll)
             .setPositiveButton("Готово", null)
-            .showStyled()
+            .showStyled("radar_registry")
     }
 
     private fun showWidgetContentDialog(prefs: android.content.SharedPreferences) {
@@ -1292,7 +1313,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     .apply()
                 notifyWidgetUpdate()
             }
-            .showStyled()
+            .showStyled("widget_content")
     }
 
     private fun showAppearanceDialog(prefs: android.content.SharedPreferences) {
@@ -1359,7 +1380,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             }
             .setNegativeButton("Отмена", null)
-            .showStyled()
+            .showStyled("appearance")
     }
 
 
@@ -1461,11 +1482,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 Toast.makeText(this, "История очищена", Toast.LENGTH_SHORT).show()
             }
         }
-        builder.showStyled()
+        builder.showStyled("history")
     }
 
 
     private fun showStatisticsDialog() {
+        if (menuDialogs["statistics"]?.isShowing == true) return
         var selectedPeriod = StatsPeriod.MONTH
         fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -1793,6 +1815,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setView(scroll)
             .setPositiveButton("ЗАКРЫТЬ", null)
             .create()
+        menuDialogs["statistics"] = dialog
+        dialog.setOnDismissListener {
+            if (menuDialogs["statistics"] === dialog) menuDialogs.remove("statistics")
+        }
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(green)
@@ -1916,7 +1942,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                             .putString("RADAR_POINTS_JSON", "[]").apply()
                         updateRadarPointsStatus()
                     }
-                    .showStyled()
+                    .showStyled("radar_points_clear")
             }
         }
         bottomRow.addView(btnDeleteLast)
@@ -1928,7 +1954,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("📡 Сбор координат и перенос базы")
             .setView(box)
             .setNegativeButton("Закрыть", null)
-            .showStyled()
+            .showStyled("radar_points")
     }
 
     @Suppress("DEPRECATION")
@@ -2244,6 +2270,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
        override fun onDestroy() {
         TripDiagnostics.log(this, "main_activity_destroyed", mapOf("tracking" to isTracking, "distanceMeters" to totalDistance))
+        menuDialogs.values.toList().forEach { dialog ->
+            if (dialog.isShowing) dialog.dismiss()
+        }
+        menuDialogs.clear()
+        navAppsPickerDialog?.dismiss()
+        navAppsPickerDialog = null
         super.onDestroy()
         handler.removeCallbacks(timerRunnable)
         radarCaptureTimeout?.let { handler.removeCallbacks(it) }
@@ -2346,7 +2378,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 .setOnCancelListener {
                     clearPendingAutoNavEnable(prefs)
                 }
-                .showStyled()
+                .showStyled("auto_nav_permission")
             return
         }
 
@@ -2579,7 +2611,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("🔊 Звук и предупреждения")
             .setView(scroll)
             .setPositiveButton("Готово", null)
-            .showStyled()
+            .showStyled("audio_settings")
     }
     private fun createWazePlusShortcut() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -2659,7 +2691,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     }
                     .setNegativeButton("Отмена", null)
-                    .showStyled()
+                    .showStyled("zone_track_permission")
                 return@setOnClickListener
             }
             val serviceIntent = Intent(this, FloatingService::class.java).apply { action = "ZONE_TRACK_START" }
@@ -2734,7 +2766,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     Toast.makeText(this, "Участок сохранён в базе", Toast.LENGTH_LONG).show()
                 }
                 .setNegativeButton("Отмена", null)
-                .showStyled()
+                .showStyled("zone_track_save")
         }
 
         val backupRow = LinearLayout(this).apply {
@@ -2849,7 +2881,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 Toast.makeText(this@MainActivity, "Участок обновлён", Toast.LENGTH_SHORT).show()
                             }
                             .setNegativeButton("Отмена", null)
-                            .showStyled()
+                            .showStyled("zone_edit")
                     }
                 }
                 val delete = Button(this).apply {
@@ -2864,7 +2896,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 Toast.makeText(this@MainActivity, "Участок удалён", Toast.LENGTH_SHORT).show()
                             }
                             .setNegativeButton("Отмена", null)
-                            .showStyled()
+                            .showStyled("zone_delete")
                     }
                 }
                 row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -2880,7 +2912,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             .setTitle("📍 Создание участка")
             .setView(scroll)
             .setPositiveButton("Закрыть", null)
-            .showStyled()
+            .showStyled("zone_calibration")
     }
 
 }
