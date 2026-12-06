@@ -106,6 +106,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
        override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TripDiagnostics.log(this, "main_activity_created", mapOf("intentAction" to intent?.action))
+        TripDiagnostics.logRuntimeSnapshot(this, "main_activity_created", force = true)
 
         if (intent?.getBooleanExtra("SHORTCUT_WAZE_PLUS", false) == true) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
@@ -812,6 +814,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val btnShortcut = makeMenuCard("📌  СОЗДАТЬ ЯРЛЫК «WAZE+»") {
             createWazePlusShortcut()
         }
+        val btnDiagnostics = makeMenuCard("🧪  ДИАГНОСТИКА ПОЕЗДКИ") {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        }
         val btnAbout = makeMenuCard("ℹ️  О ПРИЛОЖЕНИИ") {
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
@@ -856,7 +861,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         box.addView(swAutoReset)
 
         addSettingsSection("ДОПОЛНИТЕЛЬНО")
-        listOf(btnWidgetContent, btnAudio, btnAppearance, btnAbout).forEach { box.addView(it) }
+        listOf(btnDiagnostics, btnWidgetContent, btnAudio, btnAppearance, btnAbout).forEach { box.addView(it) }
 
         applyTextScale(box, prefs.getFloat("UI_SCALE", 1.0f))
         val scrollSettings = ScrollView(this).apply { addView(box) }
@@ -1396,6 +1401,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private fun toggleTracking() {
         if (!isTracking) {
+            TripDiagnostics.log(this, "main_manual_measurement_start_requested", mapOf("finePermission" to (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)))
             if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions()
                 return
@@ -1413,6 +1419,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             tvStatus.text = "Ожидание точного GPS-сигнала..."
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
         } else {
+            TripDiagnostics.log(this, "main_manual_measurement_stop_requested", mapOf("distanceMeters" to totalDistance, "hasFirstGpsFix" to hasFirstGpsFix))
             isTracking = false
             btnToggle.text = "СТАРТ ЗАМЕРА"
             btnToggle.setBackgroundColor(Color.parseColor("#00C853"))
@@ -2214,7 +2221,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
         if (!isTracking) return
         val sample = location.toGpsSample()
         val decision = gpsFixFilter.accept(sample, SystemClock.elapsedRealtimeNanos())
-        if (!decision.accepted) return
+        TripDiagnostics.logLocationSample(this, "main_activity_manual", location, decision, decision.accepted)
+        if (!decision.accepted) {
+            if (decision.rejectReason != null) TripDiagnostics.log(this, "main_gps_fix_rejected", mapOf("reason" to decision.rejectReason.name))
+            return
+        }
+        if (decision.segmentBreak != null) TripDiagnostics.log(this, "main_gps_segment_break", mapOf("type" to decision.segmentBreak.name, "gapSeconds" to decision.deltaSeconds))
 
         if (!hasFirstGpsFix) {
             hasFirstGpsFix = true
@@ -2228,6 +2240,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
        override fun onDestroy() {
+        TripDiagnostics.log(this, "main_activity_destroyed", mapOf("tracking" to isTracking, "distanceMeters" to totalDistance))
         super.onDestroy()
         handler.removeCallbacks(timerRunnable)
         radarCaptureTimeout?.let { handler.removeCallbacks(it) }
@@ -2242,6 +2255,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     override fun onResume() {
         super.onResume()
+        TripDiagnostics.log(this, "main_activity_resumed")
+        TripDiagnostics.logRuntimeSnapshot(this, "main_activity_resumed", force = true)
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         val pendingStage = prefs.getString("AUTO_NAV_WIDGET_PENDING_STAGE", null)
 
@@ -2259,6 +2274,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
             updateAutoNavPermissionUi(prefs)
         }
+        TripDiagnostics.log(this, "permission_state_checked", mapOf(
+            "accessibilityEnabled" to isNavServiceEnabled(),
+            "overlayPermission" to hasOverlayPermission(),
+            "autoWidgetEnabled" to prefs.getBoolean("AUTO_NAV_WIDGET", false)
+        ))
     }
 
     private fun hasOverlayPermission(): Boolean {
