@@ -768,6 +768,7 @@ class FloatingService : Service() {
 
     private fun toggleWidgetTracking() {
         if (isTracking && trackingMode == "AUTO_ZONE") {
+            TripDiagnostics.log(this, "measurement_mode_changed", mapOf("from" to "AUTO_ZONE", "to" to "MANUAL"))
             trackingMode = "MANUAL"
             savedLimitBeforeZone?.let { speedLimit = it }
             savedLimitBeforeZone = null
@@ -780,6 +781,7 @@ class FloatingService : Service() {
                 Toast.makeText(this, "Нет разрешения на GPS!", Toast.LENGTH_SHORT).show()
                 return
             }
+            TripDiagnostics.log(this, "manual_measurement_started", mapOf("source" to "floating_widget"))
             isTracking = true
             trackingMode = "MANUAL"
             hasFirstFix = false
