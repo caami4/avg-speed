@@ -42,7 +42,8 @@ import kotlin.math.abs
 class FloatingService : Service() {
 
     companion object {
-        var isRunning = false
+        @Volatile var isRunning = false
+        @Volatile var isWidgetVisible = false
 
         @Volatile private var latestAcceptedLocation: Location? = null
 
@@ -62,22 +63,61 @@ class FloatingService : Service() {
 
     // Use WindowManager ownership (parent), not isAttachedToWindow, which can
     // briefly be false while an addView operation is already in progress.
+    private fun clampWidgetPosition(persist: Boolean): Boolean {
+        if (!::windowParams.isInitialized) return false
+        val metrics = resources.displayMetrics
+        val clamped = WidgetPositionBounds.clamp(
+            x = windowParams.x,
+            y = windowParams.y,
+            screenWidth = metrics.widthPixels,
+            screenHeight = metrics.heightPixels,
+            widgetWidth = windowParams.width,
+            widgetHeight = windowParams.height
+        )
+        if (clamped.x == windowParams.x && clamped.y == windowParams.y) return false
+
+        val oldX = windowParams.x
+        val oldY = windowParams.y
+        windowParams.x = clamped.x
+        windowParams.y = clamped.y
+        if (persist) {
+            getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
+                .putInt("WIDGET_X", clamped.x)
+                .putInt("WIDGET_Y", clamped.y)
+                .apply()
+        }
+        TripDiagnostics.log(this, "widget_position_clamped", mapOf(
+            "oldX" to oldX, "oldY" to oldY,
+            "x" to clamped.x, "y" to clamped.y,
+            "screenWidth" to metrics.widthPixels, "screenHeight" to metrics.heightPixels,
+            "widgetWidth" to windowParams.width, "widgetHeight" to windowParams.height
+        ))
+        return true
+    }
+
     private fun showWidgetView() {
         if (!::rootContainer.isInitialized || !::windowManager.isInitialized) return
+        clampWidgetPosition(persist = true)
         if (rootContainer.parent == null) {
             windowManager.addView(rootContainer, windowParams)
+            isWidgetVisible = true
             TripDiagnostics.log(this, "widget_shown", mapOf(
                 "x" to windowParams.x, "y" to windowParams.y,
                 "sizeDp" to widgetSizeDp, "alphaPercent" to widgetAlphaPct,
                 "circle" to isCircle,
                 "newStyle" to getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).getBoolean("WIDGET_STYLE_NEW", false)
             ))
+        } else {
+            isWidgetVisible = true
         }
         updateWidgetLayout()
     }
 
     private fun hideWidgetView() {
-        if (!::rootContainer.isInitialized || !::windowManager.isInitialized) return
+        if (!::rootContainer.isInitialized || !::windowManager.isInitialized) {
+            isWidgetVisible = false
+            return
+        }
         if (rootContainer.parent != null) {
             TripDiagnostics.log(this, "widget_hidden", mapOf("x" to windowParams.x, "y" to windowParams.y))
             try {
@@ -86,6 +126,7 @@ class FloatingService : Service() {
                 // Already removed by a previous HIDE request.
             }
         }
+        isWidgetVisible = rootContainer.parent != null
     }
 
     /**
@@ -669,6 +710,7 @@ class FloatingService : Service() {
             x = prefs.getInt("WIDGET_X", 40)
             y = prefs.getInt("WIDGET_Y", 250)
         }
+        clampWidgetPosition(persist = true)
 
         rootContainer.setOnTouchListener(object : View.OnTouchListener {
             private var initialX = 0
@@ -695,8 +737,17 @@ class FloatingService : Service() {
                         if (abs(dx) > 10 || abs(dy) > 10) {
                             isMoved = true
                             handler.removeCallbacks(longPressRunnable)
-                            windowParams.x = initialX + dx
-                            windowParams.y = initialY + dy
+                            val metrics = resources.displayMetrics
+                            val clamped = WidgetPositionBounds.clamp(
+                                x = initialX + dx,
+                                y = initialY + dy,
+                                screenWidth = metrics.widthPixels,
+                                screenHeight = metrics.heightPixels,
+                                widgetWidth = windowParams.width,
+                                widgetHeight = windowParams.height
+                            )
+                            windowParams.x = clamped.x
+                            windowParams.y = clamped.y
                             windowManager.updateViewLayout(rootContainer, windowParams)
                         }
                         return true
@@ -863,6 +914,7 @@ class FloatingService : Service() {
         val isNewWidgetStyle = prefs.getBoolean("WIDGET_STYLE_NEW", false)
         windowParams.width = if (isNewWidgetStyle) (sizePx * 1.65f).toInt() else sizePx
         windowParams.height = sizePx
+        clampWidgetPosition(persist = true)
 
         val scale = widgetSizeDp / 110f
         contentLayout.setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
@@ -944,17 +996,32 @@ class FloatingService : Service() {
      }
 
      override fun onDestroy() {
-        TripDiagnostics.log(this, "floating_service_destroyed", mapOf("tracking" to isTracking, "trackingMode" to trackingMode, "gpsUpdatesRequested" to gpsUpdatesRequested))
-        saveWidgetPositionSynchronously()
-        super.onDestroy()
-        isRunning = false
         handler.removeCallbacks(longPressRunnable)
         handler.removeCallbacks(timerRunnable)
-        fusedClient.removeLocationUpdates(locationCallback)
+
+        if (::fusedClient.isInitialized) {
+            if (gpsUpdatesRequested) {
+                fusedClient.removeLocationUpdates(locationCallback)
+                TripDiagnostics.log(this, "gps_updates_stopped", mapOf("reason" to "service_destroyed"))
+            }
+        }
         gpsUpdatesRequested = false
         gpsRequestIntervalMillis = 0L
+
+        clampWidgetPosition(persist = true)
+        saveWidgetPositionSynchronously()
+        hideWidgetView()
+
+        isWidgetVisible = false
+        isRunning = false
         latestAcceptedLocation = null
         tts?.shutdown()
-        hideWidgetView()
+        TripDiagnostics.log(this, "floating_service_destroyed", mapOf(
+            "tracking" to isTracking,
+            "trackingMode" to trackingMode,
+            "gpsUpdatesRequested" to gpsUpdatesRequested,
+            "widgetVisible" to isWidgetVisible
+        ))
+        super.onDestroy()
     }
   }
