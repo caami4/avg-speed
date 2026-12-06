@@ -2,7 +2,7 @@ package com.example.avgspeed
 
 import android.app.ActivityManager
 import android.app.AppOpsManager
-import android.app.BatteryManager
+import android.os.BatteryManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
