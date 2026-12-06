@@ -69,7 +69,7 @@ object TripDiagnostics {
             .putBoolean(KEY_GPS_COORDINATES, includeCoordinates)
             .putString(KEY_SESSION_ID, id)
             .putBoolean(KEY_ENABLED, true)
-            .apply()
+            .commit()
         logLimitReached = false
         lastGpsSampleAt.clear()
         lastRuntimeSampleAt.set(0L)
@@ -77,13 +77,15 @@ object TripDiagnostics {
             put("gpsCoordinatesIncluded", includeCoordinates)
             put("privacyNotice", "Report is stored locally. Exact coordinates are included only when enabled.")
         })
+        // Flush the initial marker before the user may power-cycle the head unit.
+        try { writer.submit { Unit }.get(3, TimeUnit.SECONDS) } catch (_: Exception) {}
         return id
     }
 
     fun stopSession(context: Context) {
         log(context, "diagnostics_session_stopped", collectRuntimeSnapshot(context))
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_ENABLED, false).apply()
+            .edit().putBoolean(KEY_ENABLED, false).commit()
     }
 
     fun log(context: Context, event: String, data: Map<String, Any?> = emptyMap()) {
@@ -152,6 +154,12 @@ object TripDiagnostics {
             "stepDistanceMeters" to decision?.stepDistanceMeters,
             "deltaSeconds" to decision?.deltaSeconds
         )
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val activeNetwork = connectivity.activeNetwork
+        val networkCapabilities = if (activeNetwork != null) connectivity.getNetworkCapabilities(activeNetwork) else null
+        data["internetValidated"] = networkCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        data["networkWifi"] = networkCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        data["networkCellular"] = networkCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
         if (includesGpsCoordinates(context)) {
             data["latitude"] = location.latitude
             data["longitude"] = location.longitude
@@ -229,6 +237,8 @@ object TripDiagnostics {
         val batteryScale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         val batteryPercent = if (batteryLevel >= 0 && batteryScale > 0) batteryLevel * 100 / batteryScale else -1
         val batteryTemp = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        val batteryVoltage = battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
+        val batteryStatus = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val batteryPlugged = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
 
         val activityManager = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -289,6 +299,8 @@ object TripDiagnostics {
             "versionCode" to versionCode,
             "batteryPercent" to batteryPercent,
             "batteryTempC" to if (batteryTemp >= 0) batteryTemp / 10.0 else -1,
+            "batteryVoltageMv" to batteryVoltage,
+            "batteryStatus" to batteryStatus,
             "batteryPlugged" to batteryPlugged,
             "appPssKb" to Debug.getPss(),
             "availableRamKb" to memoryInfo.availMem / 1024L,
