@@ -15,8 +15,7 @@ import android.view.accessibility.AccessibilityEvent
 class NavAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private var wasInSelectedNavigator = false
-    private var hidePending = false
+    private val navigatorState = NavigatorWidgetState()
     private var lastLoggedForeground: String? = null
 
     private val foregroundCheckRunnable = object : Runnable {
@@ -43,23 +42,21 @@ class NavAccessibilityService : AccessibilityService() {
     }
 
     private val hideWidgetRunnable = Runnable {
-        if (hidePending && wasInSelectedNavigator) {
+        if (navigatorState.onHideDelayElapsed()) {
             val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
             // A manual SHOW request made during the hide delay takes precedence
             // over the stale navigator-leave event.
-            if (!prefs.getBoolean("WIDGET_MANUAL_OVERRIDE", false)) {
-                hideFloatingWidget()
-            }
-            wasInSelectedNavigator = false
-            TripDiagnostics.log(this@NavAccessibilityService, "navigator_hide_delay_elapsed")
+            val manualOverride = prefs.getBoolean("WIDGET_MANUAL_OVERRIDE", false)
+            if (!manualOverride) hideFloatingWidget()
+            TripDiagnostics.log(this@NavAccessibilityService, "navigator_hide_delay_elapsed", mapOf(
+                "manualOverride" to manualOverride
+            ))
         }
-        hidePending = false
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        wasInSelectedNavigator = false
-        hidePending = false
+        navigatorState.reset()
         handler.removeCallbacks(hideWidgetRunnable)
         handler.removeCallbacks(foregroundCheckRunnable)
         handler.post(foregroundCheckRunnable)
@@ -154,25 +151,36 @@ class NavAccessibilityService : AccessibilityService() {
         if (!prefs.getBoolean("AUTO_NAV_WIDGET", false)) return
 
         if (activePkg in selected) {
+            val enteringNavigator = navigatorState.enterNavigator()
             handler.removeCallbacks(hideWidgetRunnable)
-            hidePending = false
-            prefs.edit().putBoolean("WIDGET_MANUAL_OVERRIDE", false).apply()
 
-            if (!wasInSelectedNavigator) {
+            if (enteringNavigator) {
+                // Reset per-visit flags only on the navigator transition, not
+                // on every 500 ms watchdog poll.
+                prefs.edit()
+                    .putBoolean("WIDGET_MANUAL_OVERRIDE", false)
+                    .putBoolean("NAV_WIDGET_MANUALLY_CLOSED", false)
+                    .apply()
                 TripDiagnostics.log(this, "navigator_entered", mapOf(
                     "packageName" to activePkg,
                     "overlayPermission" to (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)),
                     "widgetServiceAlreadyRunning" to FloatingService.isRunning
                 ))
-                prefs.edit().putBoolean("NAV_WIDGET_MANUALLY_CLOSED", false).apply()
             }
-            wasInSelectedNavigator = true
 
             val manuallyClosed = prefs.getBoolean("NAV_WIDGET_MANUALLY_CLOSED", false)
             val overlayAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                 Settings.canDrawOverlays(this)
-            if (!manuallyClosed && overlayAllowed) TripDiagnostics.log(this, "navigator_widget_show_requested", mapOf("packageName" to activePkg, "serviceAlreadyRunning" to FloatingService.isRunning))
-            if (!manuallyClosed && overlayAllowed) {
+            val widgetNeedsShowing = enteringNavigator ||
+                !FloatingService.isRunning ||
+                !FloatingService.isWidgetVisible
+
+            if (!manuallyClosed && overlayAllowed && widgetNeedsShowing) {
+                TripDiagnostics.log(this, "navigator_widget_show_requested", mapOf(
+                    "packageName" to activePkg,
+                    "serviceAlreadyRunning" to FloatingService.isRunning,
+                    "widgetAlreadyVisible" to FloatingService.isWidgetVisible
+                ))
                 if (FloatingService.isRunning) {
                     startService(Intent(this, FloatingService::class.java).apply {
                         action = "SHOW_WIDGET"
@@ -189,30 +197,25 @@ class NavAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (!wasInSelectedNavigator) return
-        TripDiagnostics.log(this, "navigator_leave_detected", mapOf("packageName" to activePkg, "manualOverride" to prefs.getBoolean("WIDGET_MANUAL_OVERRIDE", false)))
-        // If the user explicitly showed the widget manually, don't let an
-        // old navigator-leave transition hide it again.
-        if (prefs.getBoolean("WIDGET_MANUAL_OVERRIDE", false)) {
-            wasInSelectedNavigator = false
-            hidePending = false
+        val leaveAction = navigatorState.leaveNavigator(
+            isKeyboard = activePkg.contains("inputmethod"),
+            manualOverride = prefs.getBoolean("WIDGET_MANUAL_OVERRIDE", false)
+        )
+        if (leaveAction == NavigatorLeaveAction.IGNORE) return
+
+        TripDiagnostics.log(this, "navigator_leave_detected", mapOf(
+            "packageName" to activePkg,
+            "manualOverride" to (leaveAction == NavigatorLeaveAction.CANCEL_HIDE_FOR_MANUAL_OVERRIDE)
+        ))
+
+        if (leaveAction == NavigatorLeaveAction.CANCEL_HIDE_FOR_MANUAL_OVERRIDE) {
             handler.removeCallbacks(hideWidgetRunnable)
             return
         }
-        // Ignore keyboards: they are transient windows, not an app switch.
-        if (activePkg.contains("inputmethod")) return
 
-        // Leaving the navigator ends the manual-close suppression period.
-        // Clear it immediately, even while the widget's hide-delay is pending,
-        // so a quick return to the navigator can show the widget again.
+        // Clear the manual-close suppression once when leaving the navigator.
         prefs.edit().putBoolean("NAV_WIDGET_MANUALLY_CLOSED", false).apply()
 
-        // The foreground package is polled every 500 ms. Start the hide
-        // countdown only once; restarting it on every poll prevents any
-        // non-zero delay from ever expiring.
-        if (hidePending) return
-
-        hidePending = true
         val delaySeconds = prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15).coerceIn(0, 200)
         TripDiagnostics.log(this, "navigator_hide_timer_scheduled", mapOf("delaySeconds" to delaySeconds))
         if (delaySeconds == 0) {
@@ -234,8 +237,7 @@ class NavAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         TripDiagnostics.log(this, "accessibility_service_interrupted")
         handler.removeCallbacks(hideWidgetRunnable)
-        hidePending = false
-        wasInSelectedNavigator = false
+        navigatorState.reset()
 
         // An accessibility interruption is not the same as the user disabling
         // this service. Keep the foreground watchdog alive so automatic widget
@@ -248,8 +250,7 @@ class NavAccessibilityService : AccessibilityService() {
         TripDiagnostics.log(this, "accessibility_service_destroyed")
         handler.removeCallbacks(hideWidgetRunnable)
         handler.removeCallbacks(foregroundCheckRunnable)
-        hidePending = false
-        wasInSelectedNavigator = false
+        navigatorState.reset()
         super.onDestroy()
     }
 }
