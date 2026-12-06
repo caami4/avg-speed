@@ -2231,6 +2231,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         if (!hasFirstGpsFix) {
             hasFirstGpsFix = true
             measurementStartElapsedRealtime = SystemClock.elapsedRealtime()
+            TripDiagnostics.log(this, "main_measurement_first_gps_fix", mapOf(
+                "accuracyMeters" to if (location.hasAccuracy()) location.accuracy else null,
+                "timeToFirstFixMs" to 0L
+            ))
             tvStatus.text = "Идёт замер..."
             handler.removeCallbacks(timerRunnable)
             handler.post(timerRunnable)
