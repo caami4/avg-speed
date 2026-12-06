@@ -301,7 +301,7 @@ object TripDiagnostics {
             "accessibilityEnabled" to accessibilityEnabled,
             "usageAccessEnabled" to usageAccess,
             "autoWidgetEnabled" to prefs.getBoolean("AUTO_NAV_WIDGET", false),
-            "selectedNavPackages" to (prefs.getStringSet("NAV_PACKAGES", emptySet())?.joinToString(",") ?: ""),
+            "selectedNavPackages" to (prefs.getStringSet("NAV_PACKAGES", setOf("com.waze", "com.google.android.apps.maps", "info.mapcam.droid"))?.joinToString(",") ?: ""),
             "widgetHideDelaySeconds" to prefs.getInt("NAV_WIDGET_HIDE_DELAY_SEC", 15),
             "latviaZonesEnabled" to prefs.getBoolean("AUTO_ZONES_LV", true),
             "internetValidated" to (capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true),
