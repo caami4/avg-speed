@@ -66,6 +66,7 @@ class FloatingService : Service() {
         if (!::rootContainer.isInitialized || !::windowManager.isInitialized) return
         if (rootContainer.parent == null) {
             windowManager.addView(rootContainer, windowParams)
+            TripDiagnostics.log(this, "widget_shown")
         }
         updateWidgetLayout()
     }
@@ -73,6 +74,7 @@ class FloatingService : Service() {
     private fun hideWidgetView() {
         if (!::rootContainer.isInitialized || !::windowManager.isInitialized) return
         if (rootContainer.parent != null) {
+            TripDiagnostics.log(this, "widget_hidden")
             try {
                 windowManager.removeView(rootContainer)
             } catch (_: IllegalArgumentException) {
@@ -94,18 +96,23 @@ class FloatingService : Service() {
         if (!shouldListen) {
             if (gpsUpdatesRequested) {
                 fusedClient.removeLocationUpdates(locationCallback)
+                TripDiagnostics.log(this, "gps_updates_stopped", mapOf("reason" to "not_needed"))
                 gpsUpdatesRequested = false
                 gpsRequestIntervalMillis = 0L
             }
             return
         }
 
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            TripDiagnostics.log(this, "gps_request_blocked", mapOf("reason" to "fine_location_permission_missing"))
+            return
+        }
 
         val interval = if (isTracking || isRecordingZoneTrack) 1000L else 1500L
         if (!gpsUpdatesRequested || gpsRequestIntervalMillis != interval) {
             if (gpsUpdatesRequested) {
                 fusedClient.removeLocationUpdates(locationCallback)
+                TripDiagnostics.log(this, "gps_updates_reconfigured", mapOf("newIntervalMs" to interval))
             }
             val minInterval = if (isTracking || isRecordingZoneTrack) 500L else 1000L
             val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, interval)
@@ -114,6 +121,7 @@ class FloatingService : Service() {
             fusedClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
             gpsUpdatesRequested = true
             gpsRequestIntervalMillis = interval
+            TripDiagnostics.log(this, "gps_updates_started", mapOf("intervalMs" to interval, "tracking" to isTracking, "trackingMode" to trackingMode, "recordingRoute" to isRecordingZoneTrack, "widgetVisible" to widgetVisible))
         }
     }
 
@@ -150,6 +158,7 @@ class FloatingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val longPressRunnable = Runnable {
         isLongClosed = true
+        TripDiagnostics.log(this, "widget_manually_closed")
         getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
             .putBoolean("NAV_WIDGET_MANUALLY_CLOSED", true).apply()
         Toast.makeText(this, "Виджет закрыт", Toast.LENGTH_SHORT).show()
@@ -218,11 +227,19 @@ class FloatingService : Service() {
         override fun onLocationResult(result: LocationResult) {
             if (!isTracking && !useLatviaZones && !isRecordingZoneTrack) return
             for (location in result.locations) {
-                if (!isUsableGpsFix(location)) continue
-                val decision = lastGpsDecision ?: continue
+                val usable = isUsableGpsFix(location)
+                val decision = lastGpsDecision
+                TripDiagnostics.logLocationSample(this@FloatingService, "floating_service", location, decision, usable)
+                TripDiagnostics.logRuntimeSnapshot(this@FloatingService, "floating_service_gps")
+                if (!usable) {
+                    if (decision?.rejectReason != null) TripDiagnostics.log(this@FloatingService, "gps_fix_rejected", mapOf("reason" to decision.rejectReason.name))
+                    continue
+                }
+                if (decision == null) continue
                 val sample = location.toGpsSample()
 
                 if (decision.segmentBreak == GpsSegmentBreak.GPS_GAP) {
+                    TripDiagnostics.log(this@FloatingService, "gps_segment_break", mapOf("gapSeconds" to decision.deltaSeconds))
                     currentSpeedKmh = 0
                     zoneLastLocation = null
                 }
@@ -230,6 +247,7 @@ class FloatingService : Service() {
                     val wasValid = routeRecordingGuard.isValid
                     routeRecordingGuard.onDecision(decision)
                     if (wasValid && !routeRecordingGuard.isValid) {
+                        TripDiagnostics.log(this@FloatingService, "gps_track_recording_invalidated", mapOf("reason" to "gps_gap"))
                         getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
                             .putBoolean("ZONE_TRACK_INVALID", true).apply()
                         Toast.makeText(this@FloatingService,
@@ -322,6 +340,13 @@ class FloatingService : Service() {
                 this, loc, 80f, ignoredZoneId
             )
  if (entered != null) {
+                TripDiagnostics.log(this, "radar_zone_entered", mapOf(
+                    "zoneId" to entered.zone.id,
+                    "zoneName" to entered.zone.name,
+                    "speedLimit" to entered.zone.limit,
+                    "direction" to entered.directionLabel,
+                    "existingManualMeasurement" to (trackingMode == "MANUAL")
+                ))
                 activePass = entered
                 zonePassDistance = 0f
                 zonePassStartElapsedRealtime = SystemClock.elapsedRealtime()
@@ -370,6 +395,15 @@ class FloatingService : Service() {
                     finishedAtMillis = System.currentTimeMillis(),
                     label = "Радар: ${pass.zone.name}"
                 )
+                TripDiagnostics.log(this, "radar_zone_finished", mapOf(
+                    "zoneId" to pass.zone.id,
+                    "zoneName" to pass.zone.name,
+                    "distanceMeters" to zonePassDistance,
+                    "durationMs" to elapsedMillis,
+                    "averageSpeedKmh" to avg,
+                    "minimumDistanceToFinishMeters" to minDistToTarget,
+                    "headingAligned" to headingAligned
+                ))
                 Toast.makeText(this, "🏁 Финиш ${pass.zone.name}: ср. ${String.format("%.1f", avg)} км/ч", Toast.LENGTH_LONG).show(); playAlertBeep()
                 recentlyCompletedZone = pass.zone
                 recentlyCompletedAt = Location(loc)
@@ -386,6 +420,13 @@ class FloatingService : Service() {
                 }
                 updateWidgetLayout()
             } else if (distToEnd - minDistToTarget > 250f) {
+                TripDiagnostics.log(this, "radar_zone_pass_aborted", mapOf(
+                    "zoneId" to pass.zone.id,
+                    "zoneName" to pass.zone.name,
+                    "distanceMeters" to zonePassDistance,
+                    "distanceToFinishMeters" to distToEnd,
+                    "minimumDistanceToFinishMeters" to minDistToTarget
+                ))
                 savedLimitBeforeZone?.let { speedLimit = it }
                 activePass = null
                 zoneLastLocation = null
@@ -434,6 +475,7 @@ class FloatingService : Service() {
     }
 
     private fun startZoneTrackRecording() {
+        TripDiagnostics.log(this, "gps_track_recording_started")
         val prefs = getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE)
         routeRecordingGuard.reset()
         prefs.edit()
@@ -449,6 +491,7 @@ class FloatingService : Service() {
     }
 
     private fun stopZoneTrackRecording() {
+        TripDiagnostics.log(this, "gps_track_recording_stopped", mapOf("invalid" to routeRecordingGuard.gapDetected))
         isRecordingZoneTrack = false
         getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).edit()
             .putBoolean("ZONE_TRACK_RECORDING", false).apply()
@@ -460,6 +503,7 @@ class FloatingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        TripDiagnostics.log(this, "floating_service_start_command", mapOf("action" to action, "isRunning" to isRunning))
         if (action == "HIDE_WIDGET") {
             hideWidgetView()
             refreshLocationUpdates()
@@ -512,6 +556,8 @@ class FloatingService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        TripDiagnostics.log(this, "floating_service_created")
+        TripDiagnostics.logRuntimeSnapshot(this, "floating_service_created", force = true)
         startForegroundNotification()
 
         tts = TextToSpeech(this) { status ->
@@ -755,6 +801,14 @@ class FloatingService : Service() {
         }
 }
     private fun stopTrackingAndSave(saveToHistory: Boolean) {
+        val elapsedForLog = if (hasFirstFix) (SystemClock.elapsedRealtime() - measurementStartElapsedRealtime).coerceAtLeast(0L) else 0L
+        TripDiagnostics.log(this, "measurement_stopped", mapOf(
+            "trackingMode" to trackingMode,
+            "saveToHistory" to saveToHistory,
+            "hasFirstGpsFix" to hasFirstFix,
+            "distanceMeters" to totalDistance,
+            "durationMs" to elapsedForLog
+        ))
         if (saveToHistory && hasFirstFix) {
             TripHistory.saveWithDuration(
                 context = this,
@@ -866,6 +920,7 @@ class FloatingService : Service() {
      }
 
      override fun onDestroy() {
+        TripDiagnostics.log(this, "floating_service_destroyed", mapOf("tracking" to isTracking, "trackingMode" to trackingMode, "gpsUpdatesRequested" to gpsUpdatesRequested))
         saveWidgetPositionSynchronously()
         super.onDestroy()
         isRunning = false
