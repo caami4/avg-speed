@@ -2315,7 +2315,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 .setTitle("Нужно разрешение Android")
                 .setMessage("Для автопоказа включи службу AvgSpeed LV в настройках специальных возможностей. После этого вернись в приложение — разрешение будет проверено автоматически.")
                 .setPositiveButton("Открыть настройки") { _, _ ->
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    openAccessibilityServiceSettings()
                 }
                 .setNegativeButton("Позже") { _, _ ->
                     clearPendingAutoNavEnable(prefs)
@@ -2335,6 +2335,36 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
 
         activateAutoNavWidget(prefs)
+    }
+
+    private fun openAccessibilityServiceSettings() {
+        val serviceComponent = ComponentName(this, NavAccessibilityService::class.java)
+
+        // Some Android/HyperOS builds support opening the exact accessibility
+        // service page. This action is hidden from the public SDK, so always
+        // check whether the device resolves it and retain the public fallback.
+        val directIntent = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").apply {
+            putExtra(Intent.EXTRA_COMPONENT_NAME, serviceComponent)
+        }
+
+        try {
+            if (directIntent.resolveActivity(packageManager) != null) {
+                startActivity(directIntent)
+                return
+            }
+        } catch (_: Exception) {
+            // Fall through to the standard Android accessibility settings.
+        }
+
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(
+                this,
+                "Не удалось открыть настройки специальных возможностей. Открой их вручную в настройках телефона.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun openOverlayPermissionSettings() {
