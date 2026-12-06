@@ -66,7 +66,12 @@ class FloatingService : Service() {
         if (!::rootContainer.isInitialized || !::windowManager.isInitialized) return
         if (rootContainer.parent == null) {
             windowManager.addView(rootContainer, windowParams)
-            TripDiagnostics.log(this, "widget_shown")
+            TripDiagnostics.log(this, "widget_shown", mapOf(
+                "x" to windowParams.x, "y" to windowParams.y,
+                "sizeDp" to widgetSizeDp, "alphaPercent" to widgetAlphaPct,
+                "circle" to isCircle,
+                "newStyle" to getSharedPreferences("SpeedPrefs", Context.MODE_PRIVATE).getBoolean("WIDGET_STYLE_NEW", false)
+            ))
         }
         updateWidgetLayout()
     }
@@ -74,7 +79,7 @@ class FloatingService : Service() {
     private fun hideWidgetView() {
         if (!::rootContainer.isInitialized || !::windowManager.isInitialized) return
         if (rootContainer.parent != null) {
-            TripDiagnostics.log(this, "widget_hidden")
+            TripDiagnostics.log(this, "widget_hidden", mapOf("x" to windowParams.x, "y" to windowParams.y))
             try {
                 windowManager.removeView(rootContainer)
             } catch (_: IllegalArgumentException) {
@@ -150,6 +155,7 @@ class FloatingService : Service() {
     private var isRecordingZoneTrack = false
     private var zonePassDistance = 0f
     private var zonePassStartElapsedRealtime = 0L
+    private var lastRadarProgressLogElapsed = 0L
     private var zoneLastLocation: Location? = null
 
     private var lastTapTime = 0L
@@ -349,6 +355,7 @@ class FloatingService : Service() {
                 ))
                 activePass = entered
                 zonePassDistance = 0f
+                lastRadarProgressLogElapsed = 0L
                 zonePassStartElapsedRealtime = SystemClock.elapsedRealtime()
                 zoneLastLocation = loc
                 minDistToTarget = LatviaSpeedZones.distanceMeters(loc.latitude, loc.longitude, entered.targetLat, entered.targetLon)
@@ -382,6 +389,19 @@ class FloatingService : Service() {
             val headingAligned = LatviaSpeedZones.isHeadingAlignedWithPass(
                 loc, pass.zone, pass.targetLat, pass.targetLon
             )
+            val progressLogNow = SystemClock.elapsedRealtime()
+            if (progressLogNow - lastRadarProgressLogElapsed >= 15_000L) {
+                lastRadarProgressLogElapsed = progressLogNow
+                TripDiagnostics.log(this, "radar_zone_progress", mapOf(
+                    "zoneId" to pass.zone.id,
+                    "zoneName" to pass.zone.name,
+                    "distanceMeters" to zonePassDistance,
+                    "distanceToFinishMeters" to distToEnd,
+                    "minimumDistanceToFinishMeters" to minDistToTarget,
+                    "headingAligned" to headingAligned,
+                    "currentSpeedKmh" to currentSpeedKmh
+                ))
+            }
             // Confirm enough route progress and, when available, the vehicle's course
             // before finishing. Unknown low-speed course does not block a valid finish.
             if (distToEnd <= 80f && zonePassDistance >= 100f && headingAligned != false) {
@@ -410,6 +430,7 @@ class FloatingService : Service() {
                 recentlyCompletedAtTime = System.currentTimeMillis()
                 activePass = null
                 zoneLastLocation = null
+                lastRadarProgressLogElapsed = 0L
                 minDistToTarget = Float.MAX_VALUE
                 if (trackingMode == "AUTO_ZONE") {
                     savedLimitBeforeZone?.let { speedLimit = it }
@@ -430,6 +451,7 @@ class FloatingService : Service() {
                 savedLimitBeforeZone?.let { speedLimit = it }
                 activePass = null
                 zoneLastLocation = null
+                lastRadarProgressLogElapsed = 0L
                 zonePassDistance = 0f
                 savedLimitBeforeZone = null
                 minDistToTarget = Float.MAX_VALUE
